@@ -6,6 +6,8 @@
 
 Explore the interactive cybersecurity threat detection dashboard, analyze synthetic network traffic, inspect security alerts and experience the analyst triage workflow directly in your browser.
 
+The public demonstration uses a locally generated synthetic baseline model. The full local application supports the evaluated V2 models and UNSW-NB15 research workflow.
+
 ---
 
 ## 1. Project Overview

@@ -1,17 +1,21 @@
 """Clean-clone, isolation, bootstrap, and security tests for Streamlit Cloud Public Demonstration Mode (TASK 009C)."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from pathlib import Path
+import sys
 import tomllib
 
+import joblib
 import pytest
 from streamlit.testing.v1 import AppTest
 
 from threat_detection.cloud_demo import (
     DEMO_BOOTSTRAP_MANIFEST_NAME,
     PUBLIC_DEMO_INPUT_SOURCES,
+    _load_existing_bootstrap_if_valid,
     ensure_cloud_demo_model,
     is_public_demo_mode,
     resolve_writable_cloud_demo_dirs,
@@ -58,6 +62,8 @@ def test_cloud_config_and_mode_detection(monkeypatch: pytest.MonkeyPatch) -> Non
     readme_txt = (REPO_ROOT / 'README.md').read_text(encoding='utf-8')
     assert 'https://static.streamlit.io/badges/streamlit_badge_black_white.svg' in readme_txt
     assert readme_txt.count('https://ayush-saxena-ai-cybersecurity-threat-detection.streamlit.app/') >= 2
+    assert 'The public demonstration uses a locally generated synthetic baseline model.' in readme_txt
+    assert 'The full local application supports the evaluated V2 models and UNSW-NB15 research workflow.' in readme_txt
     assert '\u2014' not in readme_txt and '\u2013' not in readme_txt
 
 
@@ -118,6 +124,159 @@ def test_cloud_demo_bootstrap_idempotent_isolated_and_tamper_safe(tmp_path: Path
     exp_m, exp_r, kind = resolve_writable_cloud_demo_dirs(clean_root)
     assert kind == 'workspace_cache'
     assert exp_m.parent == exp_r.parent
+
+
+def test_cloud_demo_pre_deserialization_security_checks_and_symlink_rejection(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clean_root = tmp_path / 'sec_cloud'
+    clean_root.mkdir(parents=True)
+    init_res = ensure_cloud_demo_model(project_root=clean_root, seed=42, trees=40)
+    assert init_res['status'] == 'INITIALIZED'
+
+    mdir = Path(init_res['model_dir'])
+    rdir = Path(init_res['report_dir'])
+    art_path = mdir / 'synthetic.joblib'
+    man_path = mdir / DEMO_BOOTSTRAP_MANIFEST_NAME
+    rep_path = rdir / 'synthetic_metrics.json'
+
+    orig_art = art_path.read_bytes()
+    orig_man = man_path.read_text(encoding='utf-8')
+    orig_rep = rep_path.read_text(encoding='utf-8')
+
+    def _restore() -> None:
+        art_path.write_bytes(orig_art)
+        man_path.write_text(orig_man, encoding='utf-8')
+        rep_path.write_text(orig_rep, encoding='utf-8')
+
+    # Wrap joblib.load with a counter to prove invalid caches are rejected BEFORE deserialization
+    load_calls = 0
+    real_joblib_load = joblib.load
+
+    def _spy_joblib_load(*args, **kwargs):
+        nonlocal load_calls
+        load_calls += 1
+        return real_joblib_load(*args, **kwargs)
+
+    monkeypatch.setattr('threat_detection.cloud_demo.joblib.load', _spy_joblib_load)
+
+    # Valid cache hits joblib.load once (on captured verified bytes) and succeeds
+    assert _load_existing_bootstrap_if_valid(clean_root, mdir, rdir, seed=42, trees=40)['status'] == 'CACHED_READY'
+    assert load_calls == 1
+
+    # 1. Modified artifact bytes (same byte length, different SHA-256) -> rejected BEFORE joblib.load
+    tampered = bytearray(orig_art)
+    tampered[-1] ^= 0xFF
+    art_path.write_bytes(bytes(tampered))
+    load_calls = 0
+    assert _load_existing_bootstrap_if_valid(clean_root, mdir, rdir, seed=42, trees=40) is None
+    assert load_calls == 0
+    _restore()
+
+    # 2. Incorrect artifact checksum in manifest -> rejected BEFORE joblib.load
+    man_bad_sha = json.loads(orig_man)
+    man_bad_sha['artifact_sha256'] = '0' * 64
+    man_path.write_text(json.dumps(man_bad_sha), encoding='utf-8')
+    load_calls = 0
+    assert _load_existing_bootstrap_if_valid(clean_root, mdir, rdir, seed=42, trees=40) is None
+    assert load_calls == 0
+    _restore()
+
+    # 3. Incorrect artifact size in manifest -> rejected BEFORE joblib.load
+    man_bad_sz = json.loads(orig_man)
+    man_bad_sz['artifact_size_bytes'] = len(orig_art) + 17
+    man_path.write_text(json.dumps(man_bad_sz), encoding='utf-8')
+    load_calls = 0
+    assert _load_existing_bootstrap_if_valid(clean_root, mdir, rdir, seed=42, trees=40) is None
+    assert load_calls == 0
+    _restore()
+
+    # 4. Missing or malformed manifest -> rejected BEFORE joblib.load
+    man_path.unlink()
+    load_calls = 0
+    assert _load_existing_bootstrap_if_valid(clean_root, mdir, rdir, seed=42, trees=40) is None
+    assert load_calls == 0
+
+    man_path.write_text('{not-json', encoding='utf-8')
+    assert _load_existing_bootstrap_if_valid(clean_root, mdir, rdir, seed=42, trees=40) is None
+    assert load_calls == 0
+
+    man_path.write_text('["not-an-object"]', encoding='utf-8')
+    assert _load_existing_bootstrap_if_valid(clean_root, mdir, rdir, seed=42, trees=40) is None
+    assert load_calls == 0
+    _restore()
+
+    # 5. Seed mismatch and tree configuration mismatch -> rejected BEFORE joblib.load
+    assert _load_existing_bootstrap_if_valid(clean_root, mdir, rdir, seed=99, trees=40) is None
+    assert _load_existing_bootstrap_if_valid(clean_root, mdir, rdir, seed=42, trees=80) is None
+    assert load_calls == 0
+
+    # 6. Dependency version mismatches (sklearn, numpy, pandas, joblib) -> rejected BEFORE joblib.load
+    for dep_key in ('sklearn_version', 'numpy_version', 'pandas_version', 'joblib_version'):
+        man_dep = json.loads(orig_man)
+        man_dep[dep_key] = '0.0.0-mismatch'
+        man_path.write_text(json.dumps(man_dep), encoding='utf-8')
+        assert _load_existing_bootstrap_if_valid(clean_root, mdir, rdir, seed=42, trees=40) is None
+        assert load_calls == 0
+        _restore()
+
+    # 7. Identity/profile/feature/run_id mismatch in manifest -> rejected BEFORE joblib.load
+    for field, bad_val in (
+        ('model_profile', 'evaluated_v2'),
+        ('feature_version', 'engineered_v2'),
+        ('run_id', 'wrong_run_id'),
+        ('bootstrap_origin', 'untrusted_download'),
+    ):
+        man_id = json.loads(orig_man)
+        man_id[field] = bad_val
+        man_path.write_text(json.dumps(man_id), encoding='utf-8')
+        assert _load_existing_bootstrap_if_valid(clean_root, mdir, rdir, seed=42, trees=40) is None
+        assert load_calls == 0
+        _restore()
+
+    # 8. Safe rebuild on corrupted cache recovers cleanly via ensure_cloud_demo_model
+    tampered_bytes = bytearray(orig_art)
+    tampered_bytes[0] ^= 0xFF
+    art_path.write_bytes(bytes(tampered_bytes))
+    rebuilt = ensure_cloud_demo_model(project_root=clean_root, seed=42, trees=40)
+    assert rebuilt['status'] == 'INITIALIZED'
+    assert hashlib.sha256(art_path.read_bytes()).hexdigest().upper() == rebuilt['descriptor']['artifact_sha256']
+    assert not (clean_root / 'models' / 'synthetic.joblib').exists()
+
+    # 9. Symlink / reparse point redirection on cached artifact or model_dir is refused BEFORE loading
+    evil_target = tmp_path / 'external_untrusted.joblib'
+    evil_target.write_bytes(orig_art)
+    sym_mdir = tmp_path / 'sym_models'
+    sym_rdir = tmp_path / 'sym_reports'
+    sym_mdir.mkdir()
+    sym_rdir.mkdir()
+    sym_art = sym_mdir / 'synthetic.joblib'
+    linked = False
+    try:
+        sym_art.symlink_to(evil_target)
+        linked = True
+    except OSError:
+        if sys.platform == 'win32':
+            # Windows without Developer Mode may forbid file symlinks; test directory junction fallback safely
+            import subprocess
+
+            j_dir = tmp_path / 'junction_models'
+            res_j = subprocess.run(['cmd', '/c', 'mklink', '/J', str(j_dir), str(mdir)], capture_output=True, text=True)
+            if res_j.returncode == 0:
+                linked = True
+                load_calls = 0
+                with pytest.raises(ValueError, match='symlink|reparse'):
+                    _load_existing_bootstrap_if_valid(clean_root, j_dir, sym_rdir, seed=42, trees=40)
+                assert load_calls == 0
+    if linked and sym_art.is_symlink():
+        (sym_mdir / DEMO_BOOTSTRAP_MANIFEST_NAME).write_text(orig_man, encoding='utf-8')
+        (sym_rdir / 'synthetic_metrics.json').write_text(orig_rep, encoding='utf-8')
+        load_calls = 0
+        with pytest.raises(ValueError, match='symlink|reparse'):
+            _load_existing_bootstrap_if_valid(clean_root, sym_mdir, sym_rdir, seed=42, trees=40)
+        assert load_calls == 0
+
 
 
 def test_cloud_demo_artificial_inputs_and_missing_model_handling(tmp_path: Path) -> None:
