@@ -1,0 +1,235 @@
+"""Clean-clone, isolation, bootstrap, and security tests for Streamlit Cloud Public Demonstration Mode (TASK 009C)."""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import tomllib
+
+import pytest
+from streamlit.testing.v1 import AppTest
+
+from threat_detection.cloud_demo import (
+    DEMO_BOOTSTRAP_MANIFEST_NAME,
+    PUBLIC_DEMO_INPUT_SOURCES,
+    ensure_cloud_demo_model,
+    is_public_demo_mode,
+    resolve_writable_cloud_demo_dirs,
+)
+from threat_detection.dashboard import (
+    build_export_payloads,
+    load_and_validate_input_source,
+    load_verified_historical_evaluation_bundle,
+)
+from threat_detection.model_registry import (
+    EVALUATED_V2_PROFILE,
+    LEGACY_V1_PROFILE,
+    load_operational_model,
+    resolve_model_profile,
+)
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_cloud_config_and_mode_detection(monkeypatch: pytest.MonkeyPatch) -> None:
+    cfg_path = REPO_ROOT / '.streamlit' / 'config.toml'
+    cfg = tomllib.loads(cfg_path.read_text(encoding='utf-8'))
+    assert cfg['server']['headless'] is True
+    assert 'address' not in cfg['server']
+    assert int(cfg['server']['maxUploadSize']) == 10
+    assert cfg['browser']['gatherUsageStats'] is False
+
+    monkeypatch.delenv('SOC_PUBLIC_DEMO_MODE', raising=False)
+    assert is_public_demo_mode() is True
+    monkeypatch.setenv('SOC_PUBLIC_DEMO_MODE', '0')
+    assert is_public_demo_mode() is False
+    monkeypatch.setenv('SOC_PUBLIC_DEMO_MODE', '1')
+    assert is_public_demo_mode() is True
+
+    # Missing frozen manifest must classify as missing artifact rather than integrity failure
+    import app as dashboard_app
+
+    badge, reason = dashboard_app._classify_unavailable_reason(
+        "Frozen primary manifest missing for 'synthetic': task005_primary.json",
+        'FileNotFoundError',
+    )
+    assert reason == 'missing' and 'Not Installed' in badge
+
+    readme_txt = (REPO_ROOT / 'README.md').read_text(encoding='utf-8')
+    assert 'https://static.streamlit.io/badges/streamlit_badge_black_white.svg' in readme_txt
+    assert readme_txt.count('https://ayush-saxena-ai-cybersecurity-threat-detection.streamlit.app/') >= 2
+    assert '\u2014' not in readme_txt and '\u2013' not in readme_txt
+
+
+def test_cloud_demo_bootstrap_idempotent_isolated_and_tamper_safe(tmp_path: Path) -> None:
+    clean_root = tmp_path / 'clean_cloud'
+    clean_root.mkdir(parents=True)
+    demo_dir = clean_root / 'data' / 'sample'
+    demo_dir.mkdir(parents=True)
+    (demo_dir / 'demo_flows.csv').write_text(
+        (REPO_ROOT / 'data' / 'sample' / 'demo_flows.csv').read_text(encoding='utf-8'),
+        encoding='utf-8',
+    )
+
+    # First initialization with zero existing .joblib artifacts
+    init_res = ensure_cloud_demo_model(project_root=clean_root)
+    assert init_res['status'] == 'INITIALIZED'
+    assert init_res['descriptor']['model_profile'] == LEGACY_V1_PROFILE
+    assert init_res['descriptor']['feature_version'] == 'baseline_v1'
+    assert init_res['bootstrap_manifest']['synthetic_rows'] == 9000
+    assert not (clean_root / 'models' / 'synthetic.joblib').exists()
+
+    mdir = Path(init_res['model_dir'])
+    rdir = Path(init_res['report_dir'])
+    assert (mdir / 'synthetic.joblib').is_file()
+    assert (mdir / DEMO_BOOTSTRAP_MANIFEST_NAME).is_file()
+    assert (rdir / 'synthetic_metrics.json').is_file()
+
+    # Second call reuses verified cached artifact without retraining
+    cached_res = ensure_cloud_demo_model(project_root=clean_root)
+    assert cached_res['status'] == 'CACHED_READY'
+    assert cached_res['descriptor']['run_id'] == init_res['descriptor']['run_id']
+    assert cached_res['descriptor']['artifact_sha256'] == init_res['descriptor']['artifact_sha256']
+
+    # Corrupted manifest triggers clean deterministic rebuild rather than silent misuse
+    (mdir / DEMO_BOOTSTRAP_MANIFEST_NAME).write_text('{"bootstrap_origin": "bad"}', encoding='utf-8')
+    rebuilt = ensure_cloud_demo_model(project_root=clean_root)
+    assert rebuilt['status'] == 'INITIALIZED'
+    assert rebuilt['descriptor']['run_id'] == init_res['descriptor']['run_id']
+    assert rebuilt['descriptor']['threshold'] == pytest.approx(init_res['descriptor']['threshold'])
+
+    # Verified legacy evaluation bundle reads live isolated report matching run_id only
+    bundle, _ = load_operational_model('synthetic', LEGACY_V1_PROFILE, project_root=clean_root, model_dir=mdir)
+    eval_res = load_verified_historical_evaluation_bundle(
+        'synthetic',
+        LEGACY_V1_PROFILE,
+        project_root=clean_root,
+        loaded_bundle=bundle,
+        legacy_report_dir=rdir,
+    )
+    assert eval_res['status'] == 'VERIFIED_LEGACY'
+    assert eval_res['report']['run_id'] == bundle['run_id']
+
+    # Missing/corrupt evaluated_v2 still fails loudly with zero fallback to cloud demo legacy_v1
+    with pytest.raises(FileNotFoundError):
+        resolve_model_profile('synthetic', EVALUATED_V2_PROFILE, project_root=clean_root)
+
+    # Confirm explicit dirs work and fallback resolver picks non-protected dir
+    exp_m, exp_r, kind = resolve_writable_cloud_demo_dirs(clean_root)
+    assert kind == 'workspace_cache'
+    assert exp_m.parent == exp_r.parent
+
+
+def test_cloud_demo_artificial_inputs_and_missing_model_handling(tmp_path: Path) -> None:
+    df_mixed, meta_mixed = load_and_validate_input_source('artificial_mixed_sample', project_root=REPO_ROOT)
+    assert len(df_mixed) == 10
+    assert meta_mixed['source_label'] == 'data/sample/uat/uat_valid_mixed_flows.csv'
+
+    # Tampered legacy artifact in isolated model dir rejects load cleanly
+    bad_dir = tmp_path / 'bad_models'
+    bad_dir.mkdir()
+    (bad_dir / 'synthetic.joblib').write_bytes(b'corrupted_artifact_bytes')
+    desc = resolve_model_profile('synthetic', LEGACY_V1_PROFILE, project_root=REPO_ROOT, model_dir=bad_dir)
+    with pytest.raises(Exception):
+        load_operational_model('synthetic', LEGACY_V1_PROFILE, project_root=REPO_ROOT, model_dir=bad_dir)
+    assert desc['model_profile'] == LEGACY_V1_PROFILE
+
+
+def test_cloud_demo_apptest_multi_visitor_isolation_and_full_flow(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv('SOC_PUBLIC_DEMO_MODE', raising=False)
+    det_dir = REPO_ROOT / 'outputs' / 'detection' / 'synthetic'
+    before_batches = {p.name for p in det_dir.iterdir()} if det_dir.is_dir() else set()
+
+    # Visitor Session A: starts directly with synthetic legacy_v1 Cloud Demo Baseline ready
+    visitor_a = AppTest.from_file(str(REPO_ROOT / 'app.py'), default_timeout=45).run()
+    assert not visitor_a.exception
+    assert visitor_a.session_state['selected_domain'] == 'synthetic'
+    assert visitor_a.session_state['selected_profile'] == LEGACY_V1_PROFILE
+    assert list(visitor_a.sidebar.radio(key='input_source_mode').options) == list(PUBLIC_DEMO_INPUT_SOURCES.keys())
+    assert 'Upload CSV' not in visitor_a.sidebar.radio(key='input_source_mode').options
+    assert any('Public Demonstration Mode' in getattr(info, 'value', '') for info in visitor_a.info)
+
+    # Visitor A analyzes Bundled Sample (200 flows)
+    visitor_a.sidebar.radio(key='selected_section').set_value('Analyze Traffic').run()
+    assert not visitor_a.exception
+    assert visitor_a.button(key='run_analyze_traffic_btn').disabled is False
+    visitor_a.button(key='run_analyze_traffic_btn').click().run(timeout=30)
+    assert not visitor_a.exception
+
+    active_a = visitor_a.session_state['active_analysis']
+    assert active_a is not None
+    assert active_a['summary']['total_records'] == 200
+    assert active_a['persisted'] is False
+    assert active_a['descriptor']['model_profile'] == LEGACY_V1_PROFILE
+    assert active_a['descriptor']['feature_version'] == 'baseline_v1'
+
+    # Shared disk save & reopen MUST be absent in Public Demonstration Mode
+    btn_keys_a = {b.key for b in visitor_a.button}
+    assert 'save_batch_to_disk_btn' not in btn_keys_a
+    assert 'reopen_saved_batch_btn' not in btn_keys_a
+
+    # Safe downloads verify cleanly (formula-escaped CSV and strict finite JSON)
+    dl_a = build_export_payloads(active_a)
+    assert json.loads(dl_a['batch_summary_json'].decode('utf-8'))['batch_id'] == active_a['batch_id']
+
+    # Security Overview KPIs + Alert Queue + Detail Inspector + Session-Only Triage
+    visitor_a.sidebar.radio(key='selected_section').set_value('Security Overview').run()
+    assert not visitor_a.exception
+    assert [m.label for m in visitor_a.metric] == [
+        'Total Flows',
+        'Suspicious Alerts',
+        'Alert Rate',
+        'Benign Flows',
+        'High Priority',
+        'Medium Priority',
+    ]
+    assert visitor_a.metric[0].value == '200'
+
+    if active_a['summary']['suspicious_predictions'] > 0:
+        visitor_a.sidebar.radio(key='selected_section').set_value('Alert Queue').run()
+        assert not visitor_a.exception
+        assert 'Classifier Score' in {m.label for m in visitor_a.metric}
+
+        visitor_a.sidebar.radio(key='selected_section').set_value('Analyst Triage').run()
+        assert not visitor_a.exception
+        assert any('Session-Isolated Triage Mode' in info.value for info in visitor_a.info)
+        submit_btns = [b for b in visitor_a.button if 'Submit Triage Decision' in b.label]
+        assert len(submit_btns) == 1
+        submit_btns[0].click().run()
+        assert not visitor_a.exception
+        assert len(visitor_a.session_state['active_analysis']['triage_history']) == 1
+
+    # Model Evaluation for active cloud demo model displays live bootstrapped report, NOT TASK 006 V2
+    visitor_a.sidebar.radio(key='selected_section').set_value('Model Evaluation').run()
+    assert not visitor_a.exception
+    assert any('Cloud Demonstration Baseline Metrics' in info.value for info in visitor_a.info)
+
+    # Switching Visitor A to unavailable Evaluated V2 must NOT fall back silently
+    visitor_a.sidebar.selectbox(key='selected_profile').set_value(EVALUATED_V2_PROFILE).run()
+    assert not visitor_a.exception
+    assert any('unavailable in Public Demonstration Mode' in err.value for err in visitor_a.sidebar.error)
+    assert any('Unavailable in Public Cloud Deployment' in w.value for w in visitor_a.warning)
+
+    visitor_a.sidebar.radio(key='selected_section').set_value('System Information').run()
+    assert not visitor_a.exception
+    sys_json_text = '\n'.join(j.value for j in visitor_a.json)
+    assert '"public_cloud_demo"' in sys_json_text
+    assert 'C:\\Users\\' not in sys_json_text and '/home/' not in sys_json_text
+
+    # Visitor Session B starts completely isolated with zero access to Visitor A's batch or triage
+    visitor_b = AppTest.from_file(str(REPO_ROOT / 'app.py'), default_timeout=45).run()
+    assert not visitor_b.exception
+    assert visitor_b.session_state['active_analysis'] is None
+    visitor_b.sidebar.radio(key='input_source_mode').set_value('Artificial Mixed Sample').run()
+    visitor_b.sidebar.radio(key='selected_section').set_value('Analyze Traffic').run()
+    visitor_b.button(key='run_analyze_traffic_btn').click().run(timeout=30)
+    assert not visitor_b.exception
+    active_b = visitor_b.session_state['active_analysis']
+    assert active_b is not None
+    assert active_b['summary']['total_records'] == 10
+    assert active_b['batch_id'] != active_a['batch_id']
+    assert active_b['triage_history'] == []
+
+    # Verify ZERO shared disk batches were created under outputs/detection/synthetic/
+    after_batches = {p.name for p in det_dir.iterdir()} if det_dir.is_dir() else set()
+    assert after_batches == before_batches

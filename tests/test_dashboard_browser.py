@@ -325,6 +325,8 @@ def test_dashboard_browser_end_to_end_and_screenshots(tmp_path: Path) -> None:
     st_log_fh = (tmp_path / 'streamlit.log').open('w', encoding='utf-8')
     chrome_log_fh = (tmp_path / 'chrome.log').open('w', encoding='utf-8')
 
+    local_env = dict(os.environ)
+    local_env['SOC_PUBLIC_DEMO_MODE'] = '0'
     st_proc = subprocess.Popen(
         [
             sys.executable,
@@ -342,6 +344,7 @@ def test_dashboard_browser_end_to_end_and_screenshots(tmp_path: Path) -> None:
             'false',
         ],
         cwd=str(REPO_ROOT),
+        env=local_env,
         stdout=st_log_fh,
         stderr=subprocess.STDOUT,
         text=True,

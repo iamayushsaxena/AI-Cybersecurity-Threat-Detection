@@ -19,6 +19,11 @@ from threat_detection.alerts import (
     STATIC_ANALYST_CHECKLIST,
     validate_source_namespace,
 )
+from threat_detection.cloud_demo import (
+    PUBLIC_DEMO_INPUT_SOURCES,
+    ensure_cloud_demo_model,
+    is_public_demo_mode,
+)
 from threat_detection.dashboard import (
     DASHBOARD_SECTIONS,
     MAX_UPLOAD_BYTES,
@@ -632,15 +637,40 @@ def _fmt_opt_float(val: Any, *, digits: int = 4, fallback: str = 'Loaded on run'
     return f'{float(val):.{digits}f}'
 
 
-def _resolve_domain_profile_availability(domain: str) -> dict[str, dict[str, Any]]:
+def _resolve_domain_profile_availability(
+    domain: str,
+    *,
+    public_demo: bool = False,
+    cloud_model_dir: str | None = None,
+) -> dict[str, dict[str, Any]]:
     """Inspect active model registry readiness for every profile in the selected domain."""
     availability: dict[str, dict[str, Any]] = {}
     for prof in (EVALUATED_V2_PROFILE, LEGACY_V1_PROFILE):
+        if public_demo and (domain != 'synthetic' or prof != LEGACY_V1_PROFILE):
+            availability[prof] = {
+                'ready': False,
+                'descriptor': None,
+                'model_dir': 'models',
+                'error_type': 'FileNotFoundError',
+                'technical_error': (
+                    'Restricted historical artifacts (Evaluated V2 and UNSW-NB15) are excluded in Public Demonstration Mode.'
+                ),
+            }
+            continue
         try:
-            desc = resolve_model_profile(domain, prof, project_root=PROJECT_ROOT)
+            model_dir_arg: str | Path = (
+                cloud_model_dir
+                if (public_demo and domain == 'synthetic' and prof == LEGACY_V1_PROFILE and cloud_model_dir)
+                else 'models'
+            )
+            desc = resolve_model_profile(domain, prof, project_root=PROJECT_ROOT, model_dir=model_dir_arg)
+            desc = dict(desc)
+            if public_demo and domain == 'synthetic' and prof == LEGACY_V1_PROFILE and cloud_model_dir:
+                desc['is_cloud_demo_baseline'] = True
             availability[prof] = {
                 'ready': True,
                 'descriptor': desc,
+                'model_dir': str(model_dir_arg),
                 'error_type': None,
                 'technical_error': None,
             }
@@ -648,39 +678,64 @@ def _resolve_domain_profile_availability(domain: str) -> dict[str, dict[str, Any
             availability[prof] = {
                 'ready': False,
                 'descriptor': None,
+                'model_dir': 'models',
                 'error_type': type(exc).__name__,
                 'technical_error': _sanitize_ui_error(exc),
             }
     return availability
 
 
-def _format_profile_label(profile_key: str, *, ready: bool | None = None) -> str:
+def _format_profile_label(
+    profile_key: str,
+    *,
+    ready: bool | None = None,
+    public_demo: bool = False,
+) -> str:
     """Return user-friendly model profile label while keeping internal profile keys unchanged."""
     if profile_key == EVALUATED_V2_PROFILE:
         if ready is False:
-            return 'Evaluated V2 — Unavailable'
+            return 'Evaluated V2 — Excluded in Cloud Demo' if public_demo else 'Evaluated V2 — Unavailable'
         return 'Evaluated V2 — Recommended'
     if profile_key == LEGACY_V1_PROFILE:
-        return 'Legacy V1 — Available' if ready else 'Legacy V1 — Unavailable'
+        if ready:
+            return 'Legacy V1 — Cloud Demo Baseline (Available)' if public_demo else 'Legacy V1 — Available'
+        return 'Legacy V1 — Unavailable'
     return str(profile_key)
 
 
 def _classify_unavailable_reason(technical_error: str | None, error_type: str | None) -> tuple[str, str]:
     """Classify unavailable model diagnostic into user-readable status badge and reason category."""
     tech = (technical_error or '').lower()
-    if any(tok in tech for tok in ('sha', 'hash', 'integrity', 'manifest', 'tamper', 'corrupt')):
-        return '🔴 INTEGRITY CHECK FAILED', 'integrity'
     if any(tok in tech for tok in ('missing', 'not installed', 'no such file', 'absent')) or error_type == 'FileNotFoundError':
         return '🟡 UNAVAILABLE (Artifact Not Installed)', 'missing'
+    if any(tok in tech for tok in ('sha', 'hash', 'integrity', 'manifest', 'tamper', 'corrupt', 'mismatch')):
+        return '🔴 INTEGRITY CHECK FAILED', 'integrity'
     return '🟡 UNAVAILABLE', 'other'
 
 
-def _friendly_unavailable_message(domain: str, profile: str, entry: dict[str, Any] | None) -> str:
+def _friendly_unavailable_message(
+    domain: str,
+    profile: str,
+    entry: dict[str, Any] | None,
+    *,
+    public_demo: bool = False,
+) -> str:
     """Return concise user-facing guidance when a selected model profile is unavailable."""
     tech = (entry or {}).get('technical_error')
     err_type = (entry or {}).get('error_type')
     _, kind = _classify_unavailable_reason(tech, err_type)
     label = 'Legacy V1' if profile == LEGACY_V1_PROFILE else 'Evaluated V2'
+    if public_demo:
+        if profile == EVALUATED_V2_PROFILE or domain == 'unsw':
+            return (
+                f'{label} for the `{domain}` domain is unavailable in Public Demonstration Mode because frozen '
+                'TASK 005/006 model binaries and UNSW-NB15 artifacts are intentionally excluded from the public repository. '
+                'Select Domain `synthetic` with `Legacy V1 — Cloud Demo Baseline` for live interactive scoring.'
+            )
+        return (
+            'The synthetic Legacy V1 demonstration baseline is currently unavailable because its isolated artifact '
+            'failed verification or could not be initialized. No silent fallback to Evaluated V2 is permitted.'
+        )
     if kind == 'integrity':
         return (
             f'{label} is currently unavailable for the {domain} domain because its model artifact '
@@ -697,32 +752,41 @@ def _friendly_unavailable_message(domain: str, profile: str, entry: dict[str, An
     )
 
 
-@st.cache_resource
+@st.cache_resource(max_entries=2)
+def _bootstrap_cloud_demo_cached(project_root_str: str) -> dict[str, Any]:
+    """Initialize and verify the isolated synthetic cloud demo model once per container process."""
+    return ensure_cloud_demo_model(project_root=project_root_str)
+
+
+@st.cache_resource(max_entries=4)
 def _load_verified_model_cached(
     domain: str,
     profile: str,
     manifest_sha256: str,
     artifact_sha256: str,
     project_root_str: str,
+    model_dir_str: str = 'models',
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Cache verified model bundle and descriptor keyed by live manifest and artifact SHA-256."""
     _ = (manifest_sha256, artifact_sha256)
-    return load_operational_model(domain, profile, project_root=project_root_str)
+    return load_operational_model(domain, profile, project_root=project_root_str, model_dir=model_dir_str)
 
 
-def _init_session_state() -> None:
+def _init_session_state(*, public_demo: bool = False) -> None:
     if 'pending_profile_sync' in st.session_state:
         st.session_state['selected_profile'] = st.session_state.pop('pending_profile_sync')
     if 'selected_domain' not in st.session_state:
         st.session_state['selected_domain'] = 'synthetic'
     if 'selected_profile' not in st.session_state:
-        st.session_state['selected_profile'] = EVALUATED_V2_PROFILE
+        st.session_state['selected_profile'] = LEGACY_V1_PROFILE if public_demo else EVALUATED_V2_PROFILE
     if 'selected_section' not in st.session_state:
         st.session_state['selected_section'] = DASHBOARD_SECTIONS[0]
     if 'input_source_mode' not in st.session_state:
         st.session_state['input_source_mode'] = 'Bundled Sample'
+    elif public_demo and st.session_state['input_source_mode'] not in PUBLIC_DEMO_INPUT_SOURCES:
+        st.session_state['input_source_mode'] = 'Bundled Sample'
     if 'source_namespace' not in st.session_state:
-        st.session_state['source_namespace'] = 'ui_session'
+        st.session_state['source_namespace'] = 'demo_session' if public_demo else 'ui_session'
     if 'active_analysis' not in st.session_state:
         st.session_state['active_analysis'] = None
     if 'triage_tokens' not in st.session_state:
@@ -739,7 +803,11 @@ def _get_triage_token(batch_id: str, alert_id: str, current_state: str) -> str:
     return tokens[tkey]
 
 
-def _render_sidebar() -> tuple[str, str, str, str, str, Any]:
+def _render_sidebar(
+    *,
+    public_demo: bool = False,
+    cloud_model_dir: str | None = None,
+) -> tuple[str, str, str, str, str, Any, dict[str, dict[str, Any]]]:
     with st.sidebar:
         st.header('SOC Console Controls')
         section = st.radio(
@@ -755,23 +823,42 @@ def _render_sidebar() -> tuple[str, str, str, str, str, Any]:
             key='selected_domain',
             help='Select the evaluated traffic domain matching your input features and evaluation context.',
         )
-        profile_availability = _resolve_domain_profile_availability(domain)
+        profile_availability = _resolve_domain_profile_availability(
+            domain,
+            public_demo=public_demo,
+            cloud_model_dir=cloud_model_dir,
+        )
+        profile_options = [LEGACY_V1_PROFILE, EVALUATED_V2_PROFILE] if public_demo else [EVALUATED_V2_PROFILE, LEGACY_V1_PROFILE]
         profile = st.selectbox(
             'Model Profile',
-            options=[EVALUATED_V2_PROFILE, LEGACY_V1_PROFILE],
-            format_func=lambda p: _format_profile_label(p, ready=profile_availability.get(p, {}).get('ready')),
+            options=profile_options,
+            format_func=lambda p: _format_profile_label(
+                p,
+                ready=profile_availability.get(p, {}).get('ready'),
+                public_demo=public_demo,
+            ),
             key='selected_profile',
-            help='Evaluated V2 uses the verified TASK 005/006 Random Forest champion; Legacy V1 requires historical schema-v1 artifacts.',
+            help=(
+                'Legacy V1 Cloud Demo Baseline runs an isolated synthetic model; Evaluated V2 historical binaries are excluded from public hosting.'
+                if public_demo
+                else 'Evaluated V2 uses the verified TASK 005/006 Random Forest champion; Legacy V1 requires historical schema-v1 artifacts.'
+            ),
         )
 
         st.divider()
+        input_options = list(PUBLIC_DEMO_INPUT_SOURCES.keys()) if public_demo else ['Bundled Sample', 'Upload CSV']
         source_choice = st.radio(
             'Input Data Source',
-            options=['Bundled Sample', 'Upload CSV'],
+            options=input_options,
             key='input_source_mode',
         )
         uploaded_file = None
-        if source_choice == 'Upload CSV':
+        if public_demo:
+            st.caption(
+                'Public Demonstration Mode restricts inputs to offline synthetic & bundled sample datasets only. '
+                'External telemetry upload is disabled.'
+            )
+        elif source_choice == 'Upload CSV':
             uploaded_file = st.file_uploader(
                 'Upload Network Flow CSV (<= 10 MB, <= 50,000 rows)',
                 type=['csv'],
@@ -781,9 +868,9 @@ def _render_sidebar() -> tuple[str, str, str, str, str, Any]:
         ns_raw = st.text_input(
             'Source Namespace',
             key='source_namespace',
-            help='Alphanumeric namespace identifying this monitoring session.',
+            help='Alphanumeric namespace identifying this isolated browser monitoring session.',
         )
-    return section, domain, profile, source_choice, ns_raw, uploaded_file
+    return section, domain, profile, source_choice, ns_raw, uploaded_file, profile_availability
 
 
 def _render_top_status_bar(
@@ -794,13 +881,18 @@ def _render_top_status_bar(
     input_meta: dict[str, Any] | None,
     active_analysis: dict[str, Any] | None,
     is_stale: bool,
+    public_demo: bool = False,
 ) -> None:
+    subtitle = (
+        'Public Cloud Demonstration — Synthetic Network Flow Monitoring and Threat Review'
+        if public_demo
+        else 'Local SOC Analyst Dashboard for Network Flow Monitoring and Threat Review'
+    )
     st.markdown(
         '<div class="soc-banner">'
         '<div class="soc-banner-title">AI-Powered Cybersecurity Threat Detection System</div>'
-        '<div class="soc-banner-sub">'
-        'Local SOC Analyst Dashboard for Network Flow Monitoring and Threat Review'
-        '</div></div>',
+        f'<div class="soc-banner-sub">{subtitle}</div>'
+        '</div>',
         unsafe_allow_html=True,
     )
 
@@ -838,6 +930,14 @@ def _render_top_status_bar(
         else:
             st.caption('Analysis Status: **Current & Verified**')
 
+    if public_demo:
+        st.info(
+            'Running in **Public Demonstration Mode** with session-isolated in-memory state, artificial sample telemetry, '
+            'and a synthetic `legacy_v1` (`baseline_v1` 8-feature) demonstration baseline — distinct from the excluded frozen '
+            'TASK 006 `evaluated_v2` research artifacts. Never submit confidential or production network telemetry to public demos.',
+            title='Public Demonstration Mode',
+        )
+
 
 def _show_stale_or_empty_notice(
     *,
@@ -846,14 +946,22 @@ def _show_stale_or_empty_notice(
     domain: str,
     profile: str,
     input_meta: dict[str, Any] | None,
+    public_demo: bool = False,
 ) -> bool:
     """Return True if fresh verified results exist and can be safely rendered."""
     if active_analysis is None:
-        st.info(
-            'No traffic analysis has been executed in this session yet. '
-            'Open **Analyze Traffic** and click **Analyze Traffic** (or reopen a verified saved batch) '
-            'to run explicit scoring on the staged input.'
-        )
+        if public_demo:
+            st.info(
+                'No traffic analysis has been executed in this session yet. '
+                'Open **Analyze Traffic** in the sidebar and click **Analyze Traffic** '
+                'to score the staged synthetic demonstration input in your isolated session.'
+            )
+        else:
+            st.info(
+                'No traffic analysis has been executed in this session yet. '
+                'Open **Analyze Traffic** and click **Analyze Traffic** (or reopen a verified saved batch) '
+                'to run explicit scoring on the staged input.'
+            )
         return False
 
     if is_stale:
@@ -1154,6 +1262,7 @@ def _render_security_overview(
     domain: str,
     profile: str,
     input_meta: dict[str, Any] | None,
+    public_demo: bool = False,
 ) -> None:
     st.subheader('Security Overview')
     if not _show_stale_or_empty_notice(
@@ -1162,9 +1271,15 @@ def _render_security_overview(
         domain=domain,
         profile=profile,
         input_meta=input_meta,
+        public_demo=public_demo,
     ):
-        saved_list = list_saved_detection_batches(domain, project_root=PROJECT_ROOT)
-        st.caption(f'Verified saved batches currently available on disk for `{domain}`: **{len(saved_list)}**')
+        if public_demo:
+            st.caption(
+                'Session-isolated cloud demonstration: saved disk batches from other sessions are never shared here.'
+            )
+        else:
+            saved_list = list_saved_detection_batches(domain, project_root=PROJECT_ROOT)
+            st.caption(f'Verified saved batches currently available on disk for `{domain}`: **{len(saved_list)}**')
         return
 
     assert active_analysis is not None
@@ -1204,8 +1319,8 @@ def _render_security_overview(
         st.metric('Medium Priority', f'{medium_priority:,}')
 
     st.caption(
-        f"Domain / Profile: `{desc['domain']}` / `{desc['model_profile']}` | "
-        f"Frozen Threshold: `{float(desc['threshold']):.6f}` | "
+        f"Domain / Profile: `{desc['domain']}` / `{desc['model_profile']}` (`{desc.get('feature_version', 'n/a')}`) | "
+        f"{'Cloud Demo Threshold' if desc.get('is_cloud_demo_baseline') else 'Frozen Threshold'}: `{float(desc['threshold']):.6f}` | "
         f"High-Priority Cut: `{float(desc['high_priority_threshold']):.6f}` | "
         'Priorities set review order only, not calibrated probabilities.'
     )
@@ -1341,6 +1456,8 @@ def _render_analyze_traffic(
     ns_error: str | None,
     active_analysis: dict[str, Any] | None,
     is_stale: bool,
+    public_demo: bool = False,
+    model_dir_str: str = 'models',
 ) -> None:
     st.subheader('Analyze Traffic')
 
@@ -1356,7 +1473,11 @@ def _render_analyze_traffic(
                 f"- Size: **{input_meta['size_bytes']:,} bytes**\n"
                 f"- SHA-256: `{input_meta['input_sha256']}`"
             )
-            st.caption('Uploaded CSVs remain strictly in memory unless you explicitly save a detection batch.')
+            st.caption(
+                'Inputs remain strictly in your private browser session memory.'
+                if public_demo
+                else 'Uploaded CSVs remain strictly in memory unless you explicitly save a detection batch.'
+            )
         else:
             st.info('Select the bundled demonstration CSV or upload a valid CSV file in the sidebar.')
 
@@ -1367,19 +1488,29 @@ def _render_analyze_traffic(
                 domain,
                 profile,
                 {'technical_error': model_error, 'error_type': None},
+                public_demo=public_demo,
             )
             st.error(f'Model Unavailable: {friendly_msg}')
             if model_error:
                 with st.expander('Technical Details', expanded=False):
                     st.code(model_error, language=None)
         else:
-            st.success(f"Verified `{live_descriptor.get('model_family') or profile}` (`{live_descriptor['feature_version']}`)")
+            demo_tag = ' — Synthetic Cloud Demo Baseline' if live_descriptor.get('is_cloud_demo_baseline') else ''
+            st.success(
+                f"Verified `{live_descriptor.get('model_family') or profile}` "
+                f"(`{live_descriptor['model_profile']}` / `{live_descriptor['feature_version']}`){demo_tag}"
+            )
             st.write(
                 f"- Run ID: `{live_descriptor.get('run_id') or 'resolved on load'}`\n"
                 f"- Decision Threshold: `{_fmt_opt_float(live_descriptor.get('threshold'), digits=6)}`\n"
                 f"- High-Priority Cut: `{_fmt_opt_float(live_descriptor.get('high_priority_threshold'), digits=6)}`\n"
                 f"- Artifact SHA-256: `{str(live_descriptor.get('artifact_sha256', ''))[:16]}...`"
             )
+            if live_descriptor.get('is_cloud_demo_baseline'):
+                st.caption(
+                    'Prepared strictly from offline synthetic telemetry (`legacy_v1`, `baseline_v1` 8 features); '
+                    'distinct from excluded frozen TASK 006 `evaluated_v2` research models.'
+                )
 
     if ns_error is not None:
         st.error(f'Invalid source namespace: {ns_error}')
@@ -1400,7 +1531,11 @@ def _render_analyze_traffic(
                 str(live_descriptor.get('manifest_sha256', '')),
                 str(live_descriptor.get('artifact_sha256', '')),
                 str(PROJECT_ROOT),
+                model_dir_str,
             )
+            if live_descriptor.get('is_cloud_demo_baseline'):
+                loaded_desc = dict(loaded_desc)
+                loaded_desc['is_cloud_demo_baseline'] = True
             analysis_res = run_dashboard_analysis(
                 staged_df,
                 loaded_bundle,
@@ -1418,10 +1553,10 @@ def _render_analyze_traffic(
             )
             st.rerun()
         except Exception as exc:
-            st.error(f'Traffic analysis failed safely: {exc}')
+            st.error(f'Traffic analysis failed safely: {_sanitize_ui_error(exc)}')
 
     st.divider()
-    st.markdown('**3. Save & Export Active Batch**')
+    st.markdown('**3. Export Active Batch**' if public_demo else '**3. Save & Export Active Batch**')
     if active_analysis is not None and not is_stale:
         b_summary = active_analysis['summary']
         st.write(
@@ -1430,7 +1565,13 @@ def _render_analyze_traffic(
             f"Benign: **{b_summary['benign_predictions']}** | "
             f"Suspicious: **{b_summary['suspicious_predictions']}**"
         )
-        if active_analysis.get('persisted'):
+        if public_demo:
+            st.info(
+                'Session-Isolated Export Only: Saving detection batches to shared server storage is disabled '
+                'in Public Demonstration Mode to isolate visitor sessions. Use the download buttons below to export '
+                'formula-safe CSV or strict JSON reports directly to your device.'
+            )
+        elif active_analysis.get('persisted'):
             st.info(f"Batch already saved on disk under `outputs/detection/{active_analysis['descriptor']['domain']}/{active_analysis['batch_id']}`.")
         else:
             if st.button('Save Detection Batch to Disk', key='save_batch_to_disk_btn'):
@@ -1469,42 +1610,47 @@ def _render_analyze_traffic(
                 key='dl_batch_summary_json',
             )
     else:
-        st.caption('Run **Analyze Traffic** (or reopen a saved batch below) to enable batch saving and downloads.')
-
-    st.divider()
-    st.markdown('**4. Reopen Verified Saved Detection Batch**')
-    saved_batches = list_saved_detection_batches(domain, project_root=PROJECT_ROOT)
-    if not saved_batches:
-        st.caption(f'No verified completed saved batches exist yet for `{domain}`.')
-    else:
-        chosen_batch = st.selectbox(
-            f'Saved `{domain}` Detection Batches',
-            options=saved_batches,
-            key='reopen_batch_selector',
+        st.caption(
+            'Run **Analyze Traffic** above to enable formula-safe report downloads.'
+            if public_demo
+            else 'Run **Analyze Traffic** (or reopen a saved batch below) to enable batch saving and downloads.'
         )
-        if st.button('Reopen Saved Batch', key='reopen_saved_batch_btn'):
-            try:
-                reopened = reopen_saved_batch(domain, chosen_batch, project_root=PROJECT_ROOT)
-                target_profile = str(reopened['descriptor'].get('model_profile', EVALUATED_V2_PROFILE))
-                reopened['from_reopen'] = True
-                reopened['reopened_ui_snapshot'] = {
-                    'domain': domain,
-                    'profile': target_profile,
-                    'source_choice': st.session_state.get('input_source_mode'),
-                    'input_sha256': input_meta['input_sha256'] if input_meta else None,
-                    'namespace': source_namespace,
-                }
-                st.session_state['active_analysis'] = reopened
-                st.session_state['triage_tokens'] = {}
-                if target_profile != profile:
-                    st.session_state['pending_profile_sync'] = target_profile
-                st.success(
-                    f"Reopened verified saved batch `{reopened['batch_id']}` "
-                    f"({len(reopened.get('triage_history', []))} triage events restored)."
-                )
-                st.rerun()
-            except Exception as exc:
-                st.error(f'Could not verify saved batch `{chosen_batch}`: {exc}')
+
+    if not public_demo:
+        st.divider()
+        st.markdown('**4. Reopen Verified Saved Detection Batch**')
+        saved_batches = list_saved_detection_batches(domain, project_root=PROJECT_ROOT)
+        if not saved_batches:
+            st.caption(f'No verified completed saved batches exist yet for `{domain}`.')
+        else:
+            chosen_batch = st.selectbox(
+                f'Saved `{domain}` Detection Batches',
+                options=saved_batches,
+                key='reopen_batch_selector',
+            )
+            if st.button('Reopen Saved Batch', key='reopen_saved_batch_btn'):
+                try:
+                    reopened = reopen_saved_batch(domain, chosen_batch, project_root=PROJECT_ROOT)
+                    target_profile = str(reopened['descriptor'].get('model_profile', EVALUATED_V2_PROFILE))
+                    reopened['from_reopen'] = True
+                    reopened['reopened_ui_snapshot'] = {
+                        'domain': domain,
+                        'profile': target_profile,
+                        'source_choice': st.session_state.get('input_source_mode'),
+                        'input_sha256': input_meta['input_sha256'] if input_meta else None,
+                        'namespace': source_namespace,
+                    }
+                    st.session_state['active_analysis'] = reopened
+                    st.session_state['triage_tokens'] = {}
+                    if target_profile != profile:
+                        st.session_state['pending_profile_sync'] = target_profile
+                    st.success(
+                        f"Reopened verified saved batch `{reopened['batch_id']}` "
+                        f"({len(reopened.get('triage_history', []))} triage events restored)."
+                    )
+                    st.rerun()
+                except Exception as exc:
+                    st.error(f'Could not verify saved batch `{chosen_batch}`: {exc}')
 
 
 def _fmt_bytes_value(val: float) -> str:
@@ -1806,6 +1952,7 @@ def _render_analyst_triage(
     domain: str,
     profile: str,
     input_meta: dict[str, Any] | None,
+    public_demo: bool = False,
 ) -> None:
     st.subheader('Analyst Triage')
     if not _show_stale_or_empty_notice(
@@ -1814,6 +1961,7 @@ def _render_analyst_triage(
         domain=domain,
         profile=profile,
         input_meta=input_meta,
+        public_demo=public_demo,
     ):
         return
 
@@ -1823,7 +1971,12 @@ def _render_analyst_triage(
         st.info('Zero suspicious alerts are present in this batch for triage.')
         return
 
-    if active_analysis.get('persisted'):
+    if public_demo:
+        st.info(
+            'Session-Isolated Triage Mode (Public Demo): All triage state transitions live strictly in your private '
+            'browser session memory and are never written to shared server storage. Download Triage History JSON below if needed.'
+        )
+    elif active_analysis.get('persisted'):
         st.success(
             f"Persistent Batch Mode (`{active_analysis['batch_id']}`): Valid triage decisions append atomically under "
             'single-user file-lock protection to `triage_events.jsonl` cleanly separate from immutable predictions and survive browser reloads.'
@@ -1905,38 +2058,79 @@ def _render_analyst_triage(
     )
 
 
-def _render_model_evaluation(*, domain: str, profile: str) -> None:
-    st.subheader('Model Evaluation (Read-Only Verified Historical Benchmarks)')
+def _render_model_evaluation(
+    *,
+    domain: str,
+    profile: str,
+    public_demo: bool = False,
+    cloud_model_dir: str | None = None,
+    cloud_report_dir: str | None = None,
+) -> None:
+    st.subheader('Model Evaluation (Read-Only Verified Benchmarks)')
     st.caption(
-        'Displays pre-computed, manifest-verified TASK 006 evaluation artifacts without rerunning evaluation or training.'
+        'Displays verified model evaluation metrics matching the active verified model artifact without fabricating missing benchmarks.'
     )
 
     loaded_bundle = None
+    legacy_report_dir: str | None = None
     if profile == LEGACY_V1_PROFILE:
+        model_dir_arg: str | Path = (
+            cloud_model_dir if (public_demo and domain == 'synthetic' and cloud_model_dir) else 'models'
+        )
+        if public_demo and domain == 'synthetic' and cloud_report_dir:
+            legacy_report_dir = cloud_report_dir
         try:
-            desc = resolve_model_profile(domain, profile, project_root=PROJECT_ROOT)
+            desc = resolve_model_profile(domain, profile, project_root=PROJECT_ROOT, model_dir=model_dir_arg)
             loaded_bundle, _loaded_desc = _load_verified_model_cached(
                 domain,
                 profile,
                 str(desc.get('manifest_sha256', '')),
                 str(desc.get('artifact_sha256', '')),
                 str(PROJECT_ROOT),
+                str(model_dir_arg),
             )
         except Exception:
             loaded_bundle = None
+
+    if profile == LEGACY_V1_PROFILE and public_demo and domain != 'synthetic':
+        st.warning(
+            'Public Demonstration Mode restricts live evaluation to the `synthetic` domain (`Legacy V1 — Cloud Demo Baseline`). '
+            'UNSW-NB15 benchmark artifacts are excluded from public cloud hosting.'
+        )
+        return
+
+    if public_demo and profile == EVALUATED_V2_PROFILE:
+        st.warning(
+            'Historical Frozen `evaluated_v2` Evaluation Artifacts Unavailable in Public Cloud Deployment (`status=EXCLUDED_IN_CLOUD_DEMO`): '
+            'Canonical TASK 006 model binaries, UNSW-NB15 benchmark artifacts, and frozen evaluation bundles are intentionally '
+            'excluded from public GitHub/cloud distribution. Refer to `docs/MODEL_EVALUATION.md` in the repository for documented '
+            'historical TASK 006 results, or switch to `synthetic` / `Legacy V1` to inspect the live cloud demonstration baseline.'
+        )
+        return
 
     eval_bundle = load_verified_historical_evaluation_bundle(
         domain,
         profile,
         project_root=PROJECT_ROOT,
         loaded_bundle=loaded_bundle,
+        legacy_report_dir=legacy_report_dir,
     )
     status = eval_bundle.get('status', 'UNVERIFIED')
 
     if profile == LEGACY_V1_PROFILE:
         if status == 'VERIFIED_LEGACY':
             rep = eval_bundle['report']
-            st.success(f"Verified legacy baseline report (`run_id`: `{rep.get('run_id')}`)")
+            if public_demo and domain == 'synthetic':
+                st.info(
+                    'Cloud Demonstration Baseline Metrics (`legacy_v1` / `baseline_v1`): These held-out synthetic split '
+                    'metrics belong strictly to the running demonstration model and are distinct from the excluded historical '
+                    'TASK 006 `evaluated_v2` research champions.',
+                    title='Demonstration Model vs. Historical Research Scope',
+                )
+            st.success(
+                f"Verified {'Cloud Demo Baseline' if (public_demo and domain == 'synthetic') else 'legacy baseline'} report "
+                f"(`run_id`: `{rep.get('run_id')}` | model: `{rep.get('selected_model', 'baseline')}`)"
+            )
             st.json(rep.get('test', {}))
             for label, img_path in eval_bundle.get('charts', {}).items():
                 st.image(img_path, caption=f'Legacy {domain} {label}')
@@ -1946,10 +2140,18 @@ def _render_model_evaluation(*, domain: str, profile: str) -> None:
 
     ctx = eval_bundle.get('context', {})
     if status != 'VERIFIED':
-        st.error(
-            f"Verified Historical Evaluation Unavailable (`status={status}`): "
-            f"{ctx.get('validation_error', 'Evaluation report failed integrity checks.')}"
-        )
+        if public_demo:
+            st.warning(
+                f"Historical Frozen `evaluated_v2` Evaluation Artifacts Unavailable in Public Cloud Deployment (`status={status}`): "
+                'Canonical TASK 006 model binaries, UNSW-NB15 benchmark artifacts, and frozen evaluation bundles are intentionally '
+                'excluded from public GitHub distribution. Refer to `docs/MODEL_EVALUATION.md` in the repository for documented '
+                'historical TASK 006 results, or switch to `synthetic` / `Legacy V1` to inspect the live cloud demonstration baseline.'
+            )
+        else:
+            st.error(
+                f"Verified Historical Evaluation Unavailable (`status={status}`): "
+                f"{ctx.get('validation_error', 'Evaluation report failed integrity checks.')}"
+            )
         return
 
     st.success(
@@ -2043,7 +2245,14 @@ def _render_model_evaluation(*, domain: str, profile: str) -> None:
     )
 
 
-def _render_system_information(*, domain: str, profile: str) -> None:
+def _render_system_information(
+    *,
+    domain: str,
+    profile: str,
+    public_demo: bool = False,
+    cloud_model_dir: str | None = None,
+    cloud_bootstrap_info: dict[str, Any] | None = None,
+) -> None:
     st.subheader('System Information & Operational Safeguards')
 
     st.markdown('**1. Model Registry & Profile Status**')
@@ -2053,7 +2262,11 @@ def _render_system_information(*, domain: str, profile: str) -> None:
     active_ready = False
 
     for d in ('synthetic', 'unsw'):
-        availability = _resolve_domain_profile_availability(d)
+        availability = _resolve_domain_profile_availability(
+            d,
+            public_demo=public_demo,
+            cloud_model_dir=cloud_model_dir,
+        )
         for p in (EVALUATED_V2_PROFILE, LEGACY_V1_PROFILE):
             entry = availability[p]
             if entry['ready'] and entry['descriptor'] is not None:
@@ -2063,7 +2276,7 @@ def _render_system_information(*, domain: str, profile: str) -> None:
                     active_feature_version = str(desc.get('feature_version') or '-')
                 rows.append({
                     'Domain': d,
-                    'Profile': _format_profile_label(p, ready=True),
+                    'Profile': _format_profile_label(p, ready=True, public_demo=public_demo),
                     'Status': '🟢 READY',
                     'Model Family': str(desc.get('model_family') or '-'),
                     'Feature Version': str(desc.get('feature_version') or '-'),
@@ -2075,7 +2288,7 @@ def _render_system_information(*, domain: str, profile: str) -> None:
                 badge, _ = _classify_unavailable_reason(entry.get('technical_error'), entry.get('error_type'))
                 rows.append({
                     'Domain': d,
-                    'Profile': _format_profile_label(p, ready=False),
+                    'Profile': _format_profile_label(p, ready=False, public_demo=public_demo),
                     'Status': badge,
                     'Model Family': '-',
                     'Feature Version': '-',
@@ -2091,16 +2304,26 @@ def _render_system_information(*, domain: str, profile: str) -> None:
                     })
 
     st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
-    st.info(
-        'Legacy Artifact Note (REV-076): Historical `models/synthetic.joblib` is not installed in this workspace '
-        'and has intentionally NOT been regenerated; selecting `synthetic` with Legacy V1 cleanly blocks '
-        'inference without silent fallback to Evaluated V2.'
-    )
+    if public_demo:
+        init_status = str((cloud_bootstrap_info or {}).get('status', 'UNKNOWN'))
+        storage_kind = str((cloud_bootstrap_info or {}).get('storage_kind', 'isolated'))
+        st.info(
+            'Cloud Demonstration Model Policy: `synthetic` / `Legacy V1` runs an isolated baseline (`baseline_v1`) '
+            f'trained once per container from artificial synthetic flows (`bootstrap={init_status}`, `storage={storage_kind}`). '
+            'Frozen TASK 005/006 `Evaluated V2` binaries and UNSW-NB15 artifacts remain excluded from public hosting.'
+        )
+    else:
+        st.info(
+            'Legacy Artifact Note (REV-076): Historical `models/synthetic.joblib` is not installed in this workspace '
+            'and has intentionally NOT been regenerated; selecting `synthetic` with Legacy V1 cleanly blocks '
+            'inference without silent fallback to Evaluated V2.'
+        )
     if diagnostics:
         with st.expander('Technical Details', expanded=False):
             st.dataframe(pd.DataFrame(diagnostics), use_container_width=True, hide_index=True)
 
     runtime_env_raw = {
+        'deployment_mode': 'public_cloud_demo' if public_demo else 'local_console',
         'active_domain': domain,
         'active_profile': profile,
         'feature_version': active_feature_version,
@@ -2126,7 +2349,7 @@ def _render_system_information(*, domain: str, profile: str) -> None:
             {
                 'Category': 'Runtime Environment',
                 'Component': 'Active Model Profile',
-                'Version / Setting': _format_profile_label(profile, ready=active_ready).split(' — ')[0],
+                'Version / Setting': _format_profile_label(profile, ready=active_ready, public_demo=public_demo).split(' — ')[0],
             },
             {'Category': 'Runtime Environment', 'Component': 'Python Interpreter', 'Version / Setting': platform.python_version()},
             {'Category': 'Runtime Environment', 'Component': 'Streamlit UI Framework', 'Version / Setting': st.__version__},
@@ -2155,48 +2378,89 @@ def _render_system_information(*, domain: str, profile: str) -> None:
             st.json(runtime_env_raw)
     with c2:
         st.markdown('**3. Security & Guardrail Enforcement**')
-        st.write(
-            f'- **Loopback Localhost Binding**: `.streamlit/config.toml` binds `127.0.0.1`, disables usage telemetry (`gatherUsageStats = false`), and caps upload size at `10 MB`.\n'
-            f'- **Upload Guardrails**: In-memory CSV size cap `{MAX_UPLOAD_BYTES // (1024 * 1024)} MB` and `{MAX_UPLOAD_ROWS:,}` rows; rejects formula prefixes cleanly on CSV export (`safe_csv`) and rejects NaN/Inf in JSON.\n'
-            '- **Directory & Symlink Hardening**: Output writes require verified relative paths inside `outputs/detection/` with symlink/reparse checks.\n'
-            '- **Persistent Triage Integrity**: Saved batches persist sequential `triage_events.jsonl` with authoritative state enforcement and replay protection.\n'
-            '- **Explicit Operational Scope**: Research and demonstration prototype only — not certified for unattended production SOC alerting.'
-        )
+        if public_demo:
+            st.write(
+                f'- **Multi-Visitor Session Isolation**: All staged samples, scored results, and triage events reside strictly inside `st.session_state`; shared disk batch persistence is disabled.\n'
+                f'- **Synthetic-Only Public Inputs**: External telemetry uploads are disabled on the public demo; inputs are validated against the 8-feature schema (`{MAX_UPLOAD_BYTES // (1024 * 1024)} MB` / `{MAX_UPLOAD_ROWS:,}` row caps) and exported safely (`safe_csv`, `allow_nan=False`).\n'
+                '- **Controlled Model Bootstrap**: Synthetic demonstration baseline (`legacy_v1`, `baseline_v1`) initializes once in isolated storage with SHA-256 verification and no silent fallback to `evaluated_v2`.\n'
+                '- **Streamlit Config & Privacy**: Usage telemetry disabled (`gatherUsageStats = false`), headless container serving enabled, zero external API calls or packet capture.\n'
+                '- **Explicit Operational Scope**: Offline synthetic cloud demonstration prototype only — not certified for production SOC alerting.'
+            )
+        else:
+            st.write(
+                f'- **Loopback Localhost Binding**: `.streamlit/config.toml` binds `127.0.0.1`, disables usage telemetry (`gatherUsageStats = false`), and caps upload size at `10 MB`.\n'
+                f'- **Upload Guardrails**: In-memory CSV size cap `{MAX_UPLOAD_BYTES // (1024 * 1024)} MB` and `{MAX_UPLOAD_ROWS:,}` rows; rejects formula prefixes cleanly on CSV export (`safe_csv`) and rejects NaN/Inf in JSON.\n'
+                '- **Directory & Symlink Hardening**: Output writes require verified relative paths inside `outputs/detection/` with symlink/reparse checks.\n'
+                '- **Persistent Triage Integrity**: Saved batches persist sequential `triage_events.jsonl` with authoritative state enforcement and replay protection.\n'
+                '- **Explicit Operational Scope**: Research and demonstration prototype only — not certified for unattended production SOC alerting.'
+            )
 
 
 def main() -> None:
+    public_demo = is_public_demo_mode()
+    page_title = (
+        'Public SOC Demonstration — AI Network Flow Threat Detection'
+        if public_demo
+        else 'Local SOC Analyst Console — Network Flow Threat Detection'
+    )
     st.set_page_config(
-        page_title='Local SOC Analyst Console — Network Flow Threat Detection',
+        page_title=page_title,
         page_icon='🛡️',
         layout='wide',
         initial_sidebar_state='expanded',
     )
     st.markdown(_SOC_DARK_CSS, unsafe_allow_html=True)
-    _init_session_state()
+    _init_session_state(public_demo=public_demo)
 
-    section, domain, profile, source_choice, ns_raw, uploaded_file = _render_sidebar()
+    cloud_bootstrap_info: dict[str, Any] | None = None
+    cloud_bootstrap_error: str | None = None
+    cloud_model_dir: str | None = None
+    cloud_report_dir: str | None = None
+    if public_demo:
+        with st.spinner('Preparing isolated synthetic demonstration baseline...'):
+            try:
+                cloud_bootstrap_info = _bootstrap_cloud_demo_cached(str(PROJECT_ROOT))
+                cloud_model_dir = str(cloud_bootstrap_info['model_dir'])
+                cloud_report_dir = str(cloud_bootstrap_info['report_dir'])
+            except Exception as exc:
+                cloud_bootstrap_error = _sanitize_ui_error(exc)
+
+    section, domain, profile, source_choice, ns_raw, uploaded_file, profile_availability = _render_sidebar(
+        public_demo=public_demo,
+        cloud_model_dir=cloud_model_dir,
+    )
 
     # Resolve model profile live after reading current sidebar controls
-    live_descriptor: dict[str, Any] | None = None
-    model_error: str | None = None
-    try:
-        live_descriptor = resolve_model_profile(domain, profile, project_root=PROJECT_ROOT)
-    except Exception as exc:
-        model_error = _sanitize_ui_error(exc)
+    selected_entry = profile_availability.get(profile, {})
+    live_descriptor: dict[str, Any] | None = selected_entry.get('descriptor')
+    model_error: str | None = selected_entry.get('technical_error')
+    model_dir_str = str(selected_entry.get('model_dir') or 'models')
+    if public_demo and cloud_bootstrap_error is not None and domain == 'synthetic' and profile == LEGACY_V1_PROFILE:
+        live_descriptor = None
+        model_error = cloud_bootstrap_error
 
     staged_df: pd.DataFrame | None = None
     input_meta: dict[str, Any] | None = None
     input_error: str | None = None
 
     ns_error: str | None = None
-    validated_ns = 'ui_session'
+    validated_ns = 'demo_session' if public_demo else 'ui_session'
     try:
         validated_ns = validate_source_namespace(ns_raw)
     except Exception as exc:
         ns_error = _sanitize_ui_error(exc)
 
     try:
-        if source_choice == 'Bundled Sample':
+        if public_demo:
+            source_spec = PUBLIC_DEMO_INPUT_SOURCES.get(source_choice)
+            if source_spec is None:
+                input_error = 'Selected input source is restricted in Public Demonstration Mode.'
+            else:
+                staged_df, input_meta = load_and_validate_input_source(
+                    source_spec['source_mode'],
+                    project_root=PROJECT_ROOT,
+                )
+        elif source_choice == 'Bundled Sample':
             staged_df, input_meta = load_and_validate_input_source('bundled_demo', project_root=PROJECT_ROOT)
         else:
             if uploaded_file is not None:
@@ -2216,14 +2480,15 @@ def main() -> None:
         st.divider()
         if live_descriptor is not None:
             st.success(
-                f"Model Ready: {live_descriptor['domain']} / {_format_profile_label(live_descriptor['model_profile'], ready=True).split(' — ')[0]} | "
+                f"Model Ready: {live_descriptor['domain']} / "
+                f"{_format_profile_label(live_descriptor['model_profile'], ready=True, public_demo=public_demo).split(' — ')[0]} | "
                 f"Run ID: {live_descriptor.get('run_id') or 'on-load'} | "
                 f"Threshold: {_fmt_opt_float(live_descriptor.get('threshold'), digits=4)}"
             )
         else:
             st.error(
                 'Model Unavailable (No Silent Fallback): '
-                f"{_friendly_unavailable_message(domain, profile, {'technical_error': model_error, 'error_type': None})}"
+                f"{_friendly_unavailable_message(domain, profile, {'technical_error': model_error, 'error_type': None}, public_demo=public_demo)}"
             )
             if model_error:
                 with st.expander('Technical Details', expanded=False):
@@ -2238,7 +2503,9 @@ def main() -> None:
         if ns_error is not None:
             st.error(f'Namespace Error: {ns_error}')
         st.caption(
-            'Offline localhost SOC prototype | Zero external telemetry | Zero automatic model training'
+            'Public cloud SOC demo | Session-isolated state | Synthetic demo data only'
+            if public_demo
+            else 'Offline localhost SOC prototype | Zero external telemetry | Zero automatic model training'
         )
         st.markdown(
             '<div class="soc-sidebar-footer">'
@@ -2261,7 +2528,7 @@ def main() -> None:
 
     is_stale = False
     if active_analysis is not None:
-        if active_analysis.get('from_reopen') and active_analysis.get('persisted') and active_analysis.get('batch_dir'):
+        if active_analysis.get('from_reopen') and active_analysis.get('persisted') and active_analysis.get('batch_dir') and not public_demo:
             desc = active_analysis.get('descriptor', {})
             snap = active_analysis.get('reopened_ui_snapshot', {})
             cur_input_sha = input_meta['input_sha256'] if input_meta is not None else None
@@ -2284,6 +2551,7 @@ def main() -> None:
         input_meta=input_meta,
         active_analysis=active_analysis,
         is_stale=is_stale,
+        public_demo=public_demo,
     )
 
     if section == 'Security Overview':
@@ -2293,6 +2561,7 @@ def main() -> None:
             domain=domain,
             profile=profile,
             input_meta=input_meta,
+            public_demo=public_demo,
         )
     elif section == 'Analyze Traffic':
         _render_analyze_traffic(
@@ -2307,6 +2576,8 @@ def main() -> None:
             ns_error=ns_error,
             active_analysis=active_analysis,
             is_stale=is_stale,
+            public_demo=public_demo,
+            model_dir_str=model_dir_str,
         )
     elif section == 'Alert Queue':
         _render_alert_queue(
@@ -2323,11 +2594,24 @@ def main() -> None:
             domain=domain,
             profile=profile,
             input_meta=input_meta,
+            public_demo=public_demo,
         )
     elif section == 'Model Evaluation':
-        _render_model_evaluation(domain=domain, profile=profile)
+        _render_model_evaluation(
+            domain=domain,
+            profile=profile,
+            public_demo=public_demo,
+            cloud_model_dir=cloud_model_dir,
+            cloud_report_dir=cloud_report_dir,
+        )
     else:
-        _render_system_information(domain=domain, profile=profile)
+        _render_system_information(
+            domain=domain,
+            profile=profile,
+            public_demo=public_demo,
+            cloud_model_dir=cloud_model_dir,
+            cloud_bootstrap_info=cloud_bootstrap_info,
+        )
 
 
 if __name__ == '__main__':

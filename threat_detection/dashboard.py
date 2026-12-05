@@ -104,6 +104,12 @@ def load_and_validate_input_source(
             raise FileNotFoundError(f'Bundled demonstration CSV missing: {demo_path}')
         raw_bytes = demo_path.read_bytes()
         label = 'data/sample/demo_flows.csv'
+    elif source_mode == 'artificial_mixed_sample':
+        sample_path = _resolve_subpath(root, 'data/sample/uat/uat_valid_mixed_flows.csv', 'artificial_mixed_sample_csv')
+        if not sample_path.is_file():
+            raise FileNotFoundError(f'Artificial mixed sample CSV missing: {sample_path}')
+        raw_bytes = sample_path.read_bytes()
+        label = 'data/sample/uat/uat_valid_mixed_flows.csv'
     elif source_mode == 'uploaded_csv':
         if uploaded_bytes is None:
             raise ValueError('No CSV file uploaded')
@@ -909,6 +915,7 @@ def load_verified_historical_evaluation_bundle(
     *,
     project_root: str | Path = '.',
     loaded_bundle: dict[str, Any] | None = None,
+    legacy_report_dir: str | Path | None = None,
 ) -> dict[str, Any]:
     """Load verified TASK 006 historical evaluation context & matching charts (or verified legacy report)."""
     root = Path(os.path.realpath(Path(project_root))).resolve()
@@ -921,10 +928,14 @@ def load_verified_historical_evaluation_bundle(
                 'charts': {},
             }
         run_id = str(loaded_bundle.get('run_id', ''))
-        candidates = [
+        candidates: list[Path] = []
+        if legacy_report_dir is not None:
+            lrd = Path(legacy_report_dir)
+            candidates.append((lrd if lrd.is_absolute() else (root / lrd)) / f'{domain}_metrics.json')
+        candidates.extend([
             root / 'outputs' / 'experiments' / 'legacy' / f'{domain}_metrics.json',
             root / 'reports' / f'{domain}_metrics.json',
-        ]
+        ])
         for cand in candidates:
             if not _is_reparse_or_symlink(cand) and cand.is_file():
                 try:

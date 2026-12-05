@@ -275,7 +275,8 @@ def test_hypothetical_burden_projection_arithmetic() -> None:
     assert 'NOT verified' in proj['warning']
 
 
-def test_apptest_default_startup_six_sections_and_missing_legacy() -> None:
+def test_apptest_default_startup_six_sections_and_missing_legacy(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv('SOC_PUBLIC_DEMO_MODE', '0')
     at = AppTest.from_file(str(REPO_ROOT / 'app.py'), default_timeout=30).run()
     assert not at.exception
     assert at.session_state['selected_domain'] == 'synthetic'
@@ -293,7 +294,8 @@ def test_apptest_default_startup_six_sections_and_missing_legacy() -> None:
 
 
 @pytest.mark.local_artifacts
-def test_apptest_analyze_bundled_demo_kpis_stale_invalidation_and_filters() -> None:
+def test_apptest_analyze_bundled_demo_kpis_stale_invalidation_and_filters(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv('SOC_PUBLIC_DEMO_MODE', '0')
     at = AppTest.from_file(str(REPO_ROOT / 'app.py'), default_timeout=30).run()
     at.sidebar.radio(key='selected_section').set_value('Analyze Traffic').run()
     assert not at.exception
@@ -350,7 +352,8 @@ def test_apptest_analyze_bundled_demo_kpis_stale_invalidation_and_filters() -> N
 
 
 @pytest.mark.local_artifacts
-def test_apptest_model_evaluation_and_system_information() -> None:
+def test_apptest_model_evaluation_and_system_information(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv('SOC_PUBLIC_DEMO_MODE', '0')
     at = AppTest.from_file(str(REPO_ROOT / 'app.py'), default_timeout=30).run()
 
     # Check UNSW Model Evaluation renders novel-entity warning cleanly
@@ -380,7 +383,8 @@ def test_apptest_model_evaluation_and_system_information() -> None:
 
 
 @pytest.mark.local_artifacts
-def test_apptest_ui_polish_inspector_and_unavailable_guidance() -> None:
+def test_apptest_ui_polish_inspector_and_unavailable_guidance(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv('SOC_PUBLIC_DEMO_MODE', '0')
     at = AppTest.from_file(str(REPO_ROOT / 'app.py'), default_timeout=30).run()
 
     # Check both synthetic and unsw handle legacy_v1 consistently with friendly concise message + Technical Details expander
