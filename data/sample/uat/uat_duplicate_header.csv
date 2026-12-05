@@ -1,0 +1,2 @@
+flow_id,dur,spkts,dpkts,sbytes,dbytes,proto,service,state,proto
+uat-dup-0001,0.225,14,10,9800,8400,tcp,http,con,udp

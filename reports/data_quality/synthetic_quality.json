@@ -1,0 +1,377 @@
+{
+  "generated_at_utc": "2026-12-04T05:58:22.195355+00:00",
+  "data_source": "threat_detection.simulate (seed=42, episodes=180, rows=50)",
+  "data_domain": "synthetic",
+  "file_hashes": {
+    "data/synthetic.csv": "6F9AAF19C3744D6E7A5F65D283B73A3B103705986B5DC7E25AF37F5B959CA67B",
+    "data/sample/demo_flows.csv": "33EDB740E31EEF276B744A9D4CC7C8477FFC99BBA84FDECFC2E5E1B261FDE4C7"
+  },
+  "scope_correction_note": "REV-032: Structural audits omit deterministic error bounds by default (status=NOT REQUESTED). Error-bound metrics are computed exclusively on the synthetic development split (train + val = 7,200 rows).",
+  "synthetic_full_structural_integrity": {
+    "rows": 9000,
+    "columns": 13,
+    "missing_required_columns": [],
+    "all_columns_missing_values": {
+      "flow_id": 0,
+      "episode": 0,
+      "timestamp": 0,
+      "dur": 0,
+      "spkts": 0,
+      "dpkts": 0,
+      "sbytes": 0,
+      "dbytes": 0,
+      "proto": 0,
+      "service": 0,
+      "state": 0,
+      "label": 0,
+      "scenario": 0
+    },
+    "all_columns_whitespace_only_values": {
+      "flow_id": 0,
+      "episode": 0,
+      "timestamp": 0,
+      "dur": 0,
+      "spkts": 0,
+      "dpkts": 0,
+      "sbytes": 0,
+      "dbytes": 0,
+      "proto": 0,
+      "service": 0,
+      "state": 0,
+      "label": 0,
+      "scenario": 0
+    },
+    "numeric_audit": {
+      "missing_values": {
+        "dur": 0,
+        "spkts": 0,
+        "dpkts": 0,
+        "sbytes": 0,
+        "dbytes": 0
+      },
+      "whitespace_only_values": {
+        "dur": 0,
+        "spkts": 0,
+        "dpkts": 0,
+        "sbytes": 0,
+        "dbytes": 0
+      },
+      "unsupported_type_values": {
+        "dur": 0,
+        "spkts": 0,
+        "dpkts": 0,
+        "sbytes": 0,
+        "dbytes": 0
+      },
+      "numerical_parsing_failures": {
+        "dur": 0,
+        "spkts": 0,
+        "dpkts": 0,
+        "sbytes": 0,
+        "dbytes": 0
+      },
+      "non_finite_numeric": {
+        "dur": 0,
+        "spkts": 0,
+        "dpkts": 0,
+        "sbytes": 0,
+        "dbytes": 0
+      },
+      "numeric_overflow": {
+        "dur": 0,
+        "spkts": 0,
+        "dpkts": 0,
+        "sbytes": 0,
+        "dbytes": 0
+      },
+      "numeric_underflow": {
+        "dur": 0,
+        "spkts": 0,
+        "dpkts": 0,
+        "sbytes": 0,
+        "dbytes": 0
+      },
+      "negative_numeric": {
+        "dur": 0,
+        "spkts": 0,
+        "dpkts": 0,
+        "sbytes": 0,
+        "dbytes": 0
+      },
+      "fractional_counts": {
+        "spkts": 0,
+        "dpkts": 0,
+        "sbytes": 0,
+        "dbytes": 0
+      },
+      "out_of_range_counts": {
+        "spkts": 0,
+        "dpkts": 0,
+        "sbytes": 0,
+        "dbytes": 0
+      },
+      "max_exact_count_safeguard": 9007199254740991,
+      "fractional_count_columns_checked": [
+        "spkts",
+        "dpkts",
+        "sbytes",
+        "dbytes"
+      ],
+      "fractional_counts_excluded": [
+        "dur"
+      ],
+      "overlapping_error_categories_note": "Missing/blank values, unsupported Python/NumPy/Pandas types (bool, complex, datetime, timedelta), literal non-finite tokens (nan/inf), float64 overflow literals (1e309/-1e309), and ordinary non-numeric parsing failures (abc) are mutually exclusive. Finite negative fractional count values (e.g. -1.5 in spkts) appear in both negative_numeric and fractional_counts; count tokens like \"9007199254740992.5\" appear in both fractional_counts and out_of_range_counts. Nonzero decimals underflowing float64 (e.g. 1e-400, -1e-400) are tracked in numeric_underflow."
+    },
+    "categorical_audit": {
+      "missing_values": {
+        "proto": 0,
+        "service": 0,
+        "state": 0
+      },
+      "whitespace_only_values": {
+        "proto": 0,
+        "service": 0,
+        "state": 0
+      },
+      "empty_categorical": {
+        "proto": 0,
+        "service": 0,
+        "state": 0
+      },
+      "overlong_categorical": {
+        "proto": 0,
+        "service": 0,
+        "state": 0
+      }
+    },
+    "label_audit": {
+      "status": "PASS",
+      "label_column_present": true,
+      "invalid_label_count": 0,
+      "class_distribution": {
+        "0": 7340,
+        "1": 1660
+      }
+    },
+    "duplicates_and_conflicts": {
+      "configured_id_columns": [
+        "id",
+        "flow_id"
+      ],
+      "excluded_id_columns": [
+        "flow_id"
+      ],
+      "configured_metadata_columns": [
+        "id",
+        "flow_id",
+        "timestamp",
+        "episode"
+      ],
+      "excluded_metadata_columns": [
+        "flow_id",
+        "timestamp",
+        "episode"
+      ],
+      "complete_row_duplicates": 0,
+      "repeated_record_content_excluding_ids": 0,
+      "repeated_record_content_excluding_metadata": 0,
+      "feature_group_status": "VALID",
+      "unique_normalized_feature_combinations": 9000,
+      "excess_repeated_feature_rows": 0,
+      "feature_groups_appearing_more_than_once": 0,
+      "conflict_status": "VALID",
+      "conflicting_label_feature_combinations": 0,
+      "rows_in_conflicting_label_groups": 0
+    },
+    "deterministic_error_bound": {
+      "status": "NOT REQUESTED",
+      "reason": "Opt-in only (include_error_bound=False by default); restrict error-bound calculation to development data."
+    },
+    "validation_status": "PASS"
+  },
+  "synthetic_development_error_bound": {
+    "status": "VALID",
+    "scope_note": "Dataset-specific empirical minimum deterministic classification error bound under the 8-feature representation; NOT expected generalization accuracy.",
+    "rows_analyzed": 7200,
+    "unique_feature_groups": 7200,
+    "conflicting_groups": 0,
+    "rows_affected": 0,
+    "minimum_unavoidable_errors": 0,
+    "minimum_error_fraction": 0.0,
+    "empirical_max_deterministic_accuracy": 1.0
+  },
+  "bundled_demo_structural_integrity": {
+    "rows": 200,
+    "columns": 11,
+    "missing_required_columns": [],
+    "all_columns_missing_values": {
+      "flow_id": 0,
+      "episode": 0,
+      "timestamp": 0,
+      "dur": 0,
+      "spkts": 0,
+      "dpkts": 0,
+      "sbytes": 0,
+      "dbytes": 0,
+      "proto": 0,
+      "service": 0,
+      "state": 0
+    },
+    "all_columns_whitespace_only_values": {
+      "flow_id": 0,
+      "episode": 0,
+      "timestamp": 0,
+      "dur": 0,
+      "spkts": 0,
+      "dpkts": 0,
+      "sbytes": 0,
+      "dbytes": 0,
+      "proto": 0,
+      "service": 0,
+      "state": 0
+    },
+    "numeric_audit": {
+      "missing_values": {
+        "dur": 0,
+        "spkts": 0,
+        "dpkts": 0,
+        "sbytes": 0,
+        "dbytes": 0
+      },
+      "whitespace_only_values": {
+        "dur": 0,
+        "spkts": 0,
+        "dpkts": 0,
+        "sbytes": 0,
+        "dbytes": 0
+      },
+      "unsupported_type_values": {
+        "dur": 0,
+        "spkts": 0,
+        "dpkts": 0,
+        "sbytes": 0,
+        "dbytes": 0
+      },
+      "numerical_parsing_failures": {
+        "dur": 0,
+        "spkts": 0,
+        "dpkts": 0,
+        "sbytes": 0,
+        "dbytes": 0
+      },
+      "non_finite_numeric": {
+        "dur": 0,
+        "spkts": 0,
+        "dpkts": 0,
+        "sbytes": 0,
+        "dbytes": 0
+      },
+      "numeric_overflow": {
+        "dur": 0,
+        "spkts": 0,
+        "dpkts": 0,
+        "sbytes": 0,
+        "dbytes": 0
+      },
+      "numeric_underflow": {
+        "dur": 0,
+        "spkts": 0,
+        "dpkts": 0,
+        "sbytes": 0,
+        "dbytes": 0
+      },
+      "negative_numeric": {
+        "dur": 0,
+        "spkts": 0,
+        "dpkts": 0,
+        "sbytes": 0,
+        "dbytes": 0
+      },
+      "fractional_counts": {
+        "spkts": 0,
+        "dpkts": 0,
+        "sbytes": 0,
+        "dbytes": 0
+      },
+      "out_of_range_counts": {
+        "spkts": 0,
+        "dpkts": 0,
+        "sbytes": 0,
+        "dbytes": 0
+      },
+      "max_exact_count_safeguard": 9007199254740991,
+      "fractional_count_columns_checked": [
+        "spkts",
+        "dpkts",
+        "sbytes",
+        "dbytes"
+      ],
+      "fractional_counts_excluded": [
+        "dur"
+      ],
+      "overlapping_error_categories_note": "Missing/blank values, unsupported Python/NumPy/Pandas types (bool, complex, datetime, timedelta), literal non-finite tokens (nan/inf), float64 overflow literals (1e309/-1e309), and ordinary non-numeric parsing failures (abc) are mutually exclusive. Finite negative fractional count values (e.g. -1.5 in spkts) appear in both negative_numeric and fractional_counts; count tokens like \"9007199254740992.5\" appear in both fractional_counts and out_of_range_counts. Nonzero decimals underflowing float64 (e.g. 1e-400, -1e-400) are tracked in numeric_underflow."
+    },
+    "categorical_audit": {
+      "missing_values": {
+        "proto": 0,
+        "service": 0,
+        "state": 0
+      },
+      "whitespace_only_values": {
+        "proto": 0,
+        "service": 0,
+        "state": 0
+      },
+      "empty_categorical": {
+        "proto": 0,
+        "service": 0,
+        "state": 0
+      },
+      "overlong_categorical": {
+        "proto": 0,
+        "service": 0,
+        "state": 0
+      }
+    },
+    "label_audit": {
+      "status": "NOT APPLICABLE",
+      "label_column_present": false,
+      "invalid_label_count": null,
+      "class_distribution": null
+    },
+    "duplicates_and_conflicts": {
+      "configured_id_columns": [
+        "id",
+        "flow_id"
+      ],
+      "excluded_id_columns": [
+        "flow_id"
+      ],
+      "configured_metadata_columns": [
+        "id",
+        "flow_id",
+        "timestamp",
+        "episode"
+      ],
+      "excluded_metadata_columns": [
+        "flow_id",
+        "timestamp",
+        "episode"
+      ],
+      "complete_row_duplicates": 0,
+      "repeated_record_content_excluding_ids": 0,
+      "repeated_record_content_excluding_metadata": 0,
+      "feature_group_status": "VALID",
+      "unique_normalized_feature_combinations": 200,
+      "excess_repeated_feature_rows": 0,
+      "feature_groups_appearing_more_than_once": 0,
+      "conflict_status": "NOT APPLICABLE",
+      "conflicting_label_feature_combinations": null,
+      "rows_in_conflicting_label_groups": null
+    },
+    "deterministic_error_bound": {
+      "status": "NOT APPLICABLE"
+    },
+    "validation_status": "PASS"
+  }
+}

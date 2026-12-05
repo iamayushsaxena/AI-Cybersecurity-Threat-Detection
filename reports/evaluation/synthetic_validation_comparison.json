@@ -1,0 +1,89 @@
+{
+  "evaluation_domain": "synthetic",
+  "evaluation_execution_id": "eval_20261204T092442Z_84d4a87d",
+  "canonical_execution_dir": "outputs/evaluations/task006/synthetic/eval_20261204T092442Z_84d4a87d",
+  "dataset_identity": "data/evaluation/synthetic_final.csv",
+  "dataset_sha256": "E5D02C5A53C8A054BE5FD7C028E738118283A134096EE12E6186039F2C2497D3",
+  "frozen_model_experiment_id": "exp_05_random_forest__engineered_v2",
+  "frozen_model_run_id": "01a9f5f2987d2f9b",
+  "frozen_artifact_sha256": "E682DECFA6DA63610129572241230A781FB96F218AAD4BA5D8EF790E6D06B7E8",
+  "feature_version": "engineered_v2",
+  "frozen_threshold": 0.4080757234422016,
+  "analysis_scope": "FINAL_HELD_OUT_EVALUATION_NO_REFITTING",
+  "validation_rows": 1800,
+  "final_evaluation_rows": 9000,
+  "metric_deltas": [
+    {
+      "metric": "average_precision",
+      "validation_value": 0.7796542945146251,
+      "final_evaluation_value": 0.7692539722055527,
+      "absolute_difference": -0.010400322309072396,
+      "percentage_point_difference": -1.0400322309072396,
+      "relative_percentage_change": -1.3339658849114828
+    },
+    {
+      "metric": "roc_auc",
+      "validation_value": 0.9258671698366938,
+      "final_evaluation_value": 0.9234769687964339,
+      "absolute_difference": -0.0023902010402598872,
+      "percentage_point_difference": -0.23902010402598872,
+      "relative_percentage_change": -0.2581580941768866
+    },
+    {
+      "metric": "accuracy",
+      "validation_value": 0.8661111111111112,
+      "final_evaluation_value": 0.8525555555555555,
+      "absolute_difference": -0.013555555555555654,
+      "percentage_point_difference": -1.3555555555555654,
+      "relative_percentage_change": -1.5651058370750592
+    },
+    {
+      "metric": "precision",
+      "validation_value": 0.6020151133501259,
+      "final_evaluation_value": 0.5611967361740707,
+      "absolute_difference": -0.04081837717605519,
+      "percentage_point_difference": -4.081837717605518,
+      "relative_percentage_change": -6.780291104139711
+    },
+    {
+      "metric": "recall",
+      "validation_value": 0.7422360248447205,
+      "final_evaluation_value": 0.7752035065748278,
+      "absolute_difference": 0.03296748173010733,
+      "percentage_point_difference": 3.296748173010733,
+      "relative_percentage_change": 4.441643982047934
+    },
+    {
+      "metric": "f1",
+      "validation_value": 0.6648122392211405,
+      "final_evaluation_value": 0.6510649487246911,
+      "absolute_difference": -0.013747290496449405,
+      "percentage_point_difference": -1.3747290496449405,
+      "relative_percentage_change": -2.0678455788592305
+    },
+    {
+      "metric": "f2",
+      "validation_value": 0.7091988130563798,
+      "final_evaluation_value": 0.7202699557831046,
+      "absolute_difference": 0.011071142726724825,
+      "percentage_point_difference": 1.1071142726724825,
+      "relative_percentage_change": 1.5610774472411155
+    },
+    {
+      "metric": "false_positive_rate",
+      "validation_value": 0.10690121786197564,
+      "final_evaluation_value": 0.13075780089153047,
+      "absolute_difference": 0.02385658302955483,
+      "percentage_point_difference": 2.385658302955483,
+      "relative_percentage_change": 22.316474504862054
+    },
+    {
+      "metric": "prevalence",
+      "validation_value": 0.17888888888888888,
+      "final_evaluation_value": 0.17744444444444443,
+      "absolute_difference": -0.0014444444444444426,
+      "percentage_point_difference": -0.14444444444444426,
+      "relative_percentage_change": -0.8074534161490674
+    }
+  ]
+}

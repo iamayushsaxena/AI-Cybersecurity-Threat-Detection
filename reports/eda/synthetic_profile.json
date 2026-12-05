@@ -1,0 +1,251 @@
+{
+  "generated_at_utc": "2026-12-04T05:58:22.195355+00:00",
+  "source": "threat_detection.simulate (seed=42, episodes=180, rows=50)",
+  "data_domain": "synthetic",
+  "relative_path": "data/synthetic.csv",
+  "sha256": "6F9AAF19C3744D6E7A5F65D283B73A3B103705986B5DC7E25AF37F5B959CA67B",
+  "record_count": 9000,
+  "feature_count": 8,
+  "analysis_partition": "development (train + validation via GroupShuffleSplit on episode)",
+  "partition_row_counts": {
+    "train": 5400,
+    "validation": 1800,
+    "held_out_test": 1800
+  },
+  "data_quality": {
+    "missing_values": {
+      "dur": 0,
+      "spkts": 0,
+      "dpkts": 0,
+      "sbytes": 0,
+      "dbytes": 0
+    },
+    "whitespace_only_values": {
+      "dur": 0,
+      "spkts": 0,
+      "dpkts": 0,
+      "sbytes": 0,
+      "dbytes": 0
+    },
+    "unsupported_type_values": {
+      "dur": 0,
+      "spkts": 0,
+      "dpkts": 0,
+      "sbytes": 0,
+      "dbytes": 0
+    },
+    "numerical_parsing_failures": {
+      "dur": 0,
+      "spkts": 0,
+      "dpkts": 0,
+      "sbytes": 0,
+      "dbytes": 0
+    },
+    "non_finite_numeric": {
+      "dur": 0,
+      "spkts": 0,
+      "dpkts": 0,
+      "sbytes": 0,
+      "dbytes": 0
+    },
+    "numeric_overflow": {
+      "dur": 0,
+      "spkts": 0,
+      "dpkts": 0,
+      "sbytes": 0,
+      "dbytes": 0
+    },
+    "numeric_underflow": {
+      "dur": 0,
+      "spkts": 0,
+      "dpkts": 0,
+      "sbytes": 0,
+      "dbytes": 0
+    },
+    "negative_numeric": {
+      "dur": 0,
+      "spkts": 0,
+      "dpkts": 0,
+      "sbytes": 0,
+      "dbytes": 0
+    },
+    "fractional_counts": {
+      "spkts": 0,
+      "dpkts": 0,
+      "sbytes": 0,
+      "dbytes": 0
+    },
+    "out_of_range_counts": {
+      "spkts": 0,
+      "dpkts": 0,
+      "sbytes": 0,
+      "dbytes": 0
+    },
+    "max_exact_count_safeguard": 9007199254740991,
+    "fractional_count_columns_checked": [
+      "spkts",
+      "dpkts",
+      "sbytes",
+      "dbytes"
+    ],
+    "fractional_counts_excluded": [
+      "dur"
+    ],
+    "overlapping_error_categories_note": "Missing/blank values, unsupported Python/NumPy/Pandas types (bool, complex, datetime, timedelta), literal non-finite tokens (nan/inf), float64 overflow literals (1e309/-1e309), and ordinary non-numeric parsing failures (abc) are mutually exclusive. Finite negative fractional count values (e.g. -1.5 in spkts) appear in both negative_numeric and fractional_counts; count tokens like \"9007199254740992.5\" appear in both fractional_counts and out_of_range_counts. Nonzero decimals underflowing float64 (e.g. 1e-400, -1e-400) are tracked in numeric_underflow.",
+    "categorical_audit": {
+      "missing_values": {
+        "proto": 0,
+        "service": 0,
+        "state": 0
+      },
+      "whitespace_only_values": {
+        "proto": 0,
+        "service": 0,
+        "state": 0
+      },
+      "empty_categorical": {
+        "proto": 0,
+        "service": 0,
+        "state": 0
+      },
+      "overlong_categorical": {
+        "proto": 0,
+        "service": 0,
+        "state": 0
+      }
+    },
+    "duplicates_and_conflicts": {
+      "configured_id_columns": [
+        "id",
+        "flow_id"
+      ],
+      "excluded_id_columns": [
+        "flow_id"
+      ],
+      "configured_metadata_columns": [
+        "id",
+        "flow_id",
+        "timestamp",
+        "episode"
+      ],
+      "excluded_metadata_columns": [
+        "flow_id",
+        "timestamp",
+        "episode"
+      ],
+      "complete_row_duplicates": 0,
+      "repeated_record_content_excluding_ids": 0,
+      "repeated_record_content_excluding_metadata": 0,
+      "feature_group_status": "VALID",
+      "unique_normalized_feature_combinations": 9000,
+      "excess_repeated_feature_rows": 0,
+      "feature_groups_appearing_more_than_once": 0,
+      "conflict_status": "VALID",
+      "conflicting_label_feature_combinations": 0,
+      "rows_in_conflicting_label_groups": 0
+    },
+    "train_val_shared_feature_hashes": 0,
+    "dev_test_shared_feature_hashes": 0
+  },
+  "numeric_summary_dev": {
+    "dur": {
+      "min": 0.00256,
+      "p25": 0.092392,
+      "median": 0.249976,
+      "mean": 1.398802,
+      "p75": 0.87092,
+      "max": 82.761399,
+      "std": 3.636041
+    },
+    "spkts": {
+      "min": 1.0,
+      "p25": 2.0,
+      "median": 8.0,
+      "mean": 27.921528,
+      "p75": 30.0,
+      "max": 1556.0,
+      "std": 53.719087
+    },
+    "dpkts": {
+      "min": 0.0,
+      "p25": 1.0,
+      "median": 5.0,
+      "mean": 21.730972,
+      "p75": 20.0,
+      "max": 2899.0,
+      "std": 63.804409
+    },
+    "sbytes": {
+      "min": 10.0,
+      "p25": 263.0,
+      "median": 2613.0,
+      "mean": 17970.587778,
+      "p75": 14015.25,
+      "max": 1045123.0,
+      "std": 49232.623889
+    },
+    "dbytes": {
+      "min": 0.0,
+      "p25": 92.0,
+      "median": 1791.5,
+      "mean": 15807.676944,
+      "p75": 10793.5,
+      "max": 3046304.0,
+      "std": 62478.963644
+    }
+  },
+  "categorical_summary_dev": {
+    "proto": {
+      "unique": 2,
+      "frequencies": {
+        "tcp": 4643,
+        "udp": 2557
+      },
+      "absent_in_train": [],
+      "absent_in_val": []
+    },
+    "service": {
+      "unique": 4,
+      "frequencies": {
+        "http": 2768,
+        "-": 2099,
+        "dns": 1659,
+        "ssh": 674
+      },
+      "absent_in_train": [],
+      "absent_in_val": []
+    },
+    "state": {
+      "unique": 4,
+      "frequencies": {
+        "fin": 2104,
+        "con": 2079,
+        "int": 2061,
+        "req": 956
+      },
+      "absent_in_train": [],
+      "absent_in_val": []
+    }
+  },
+  "class_distribution": {
+    "full_dataset": {
+      "0": 7340,
+      "1": 1660
+    },
+    "development_partition": {
+      "0": 5839,
+      "1": 1361
+    },
+    "development_suspicious_prevalence": 0.189028,
+    "development_imbalance_ratio_benign_to_suspicious": 4.2902
+  },
+  "scenario_frequencies_dev": {
+    "normal_web": 2376,
+    "normal_dns": 1523,
+    "normal_bulk": 1043,
+    "normal_failed": 897,
+    "flood_like": 470,
+    "unusual_transfer": 448,
+    "scan_like": 443
+  }
+}

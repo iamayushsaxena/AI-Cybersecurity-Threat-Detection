@@ -1,0 +1,33 @@
+{
+  "generated_at_utc": "2026-12-04T05:59:02.409284+00:00",
+  "source_domain": "synthetic",
+  "source_sha256": "6F9AAF19C3744D6E7A5F65D283B73A3B103705986B5DC7E25AF37F5B959CA67B",
+  "analysis_partition": "synthetic_development (train+val = 7,200 rows; test excluded)",
+  "baseline_v1_8feat_bound": {
+    "scope_note": "Development-only empirical minimum deterministic error bound under baseline_v1 (8 features); NOT expected generalization accuracy.",
+    "representation_label": "baseline_v1",
+    "feature_count": 8,
+    "rows_analyzed": 7200,
+    "unique_feature_groups": 7200,
+    "conflicting_groups": 0,
+    "rows_affected": 0,
+    "minimum_unavoidable_errors": 0,
+    "minimum_error_fraction": 0.0,
+    "empirical_max_deterministic_accuracy": 1.0
+  },
+  "engineered_v2_17feat_bound": {
+    "scope_note": "Development-only empirical minimum deterministic error bound under engineered_v2 (17 features); NOT expected generalization accuracy.",
+    "representation_label": "engineered_v2",
+    "feature_count": 17,
+    "rows_analyzed": 7200,
+    "unique_feature_groups": 7200,
+    "conflicting_groups": 0,
+    "rows_affected": 0,
+    "minimum_unavoidable_errors": 0,
+    "minimum_error_fraction": 0.0,
+    "empirical_max_deterministic_accuracy": 1.0
+  },
+  "legacy_8feat_exact_match": true,
+  "ambiguity_invariant_across_versions": true,
+  "explanation": "engineered_v2 applies deterministic functions of baseline_v1 features; rows identical on all 8 baseline inputs remain identical across all 17 features, so deterministic label ambiguity cannot change."
+}

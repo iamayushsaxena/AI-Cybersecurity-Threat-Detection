@@ -1,0 +1,249 @@
+{
+  "generated_at_utc": "2026-12-04T05:58:37.793084+00:00",
+  "source_domain": "synthetic",
+  "source_sha256": "6F9AAF19C3744D6E7A5F65D283B73A3B103705986B5DC7E25AF37F5B959CA67B",
+  "feature_version": "engineered_v2",
+  "feature_count": 17,
+  "ordered_features": [
+    "dur",
+    "spkts",
+    "dpkts",
+    "sbytes",
+    "dbytes",
+    "proto",
+    "service",
+    "state",
+    "total_packets",
+    "total_bytes",
+    "source_packet_share",
+    "source_byte_share",
+    "source_bytes_per_packet",
+    "destination_bytes_per_packet",
+    "zero_duration",
+    "log_packet_rate",
+    "log_byte_rate"
+  ],
+  "analysis_partition": "synthetic_development_train_only (5400 rows)",
+  "rows_analyzed": 5400,
+  "validation_status": "PASS",
+  "constant_or_near_constant_features": [
+    "zero_duration"
+  ],
+  "zero_denominator_counts": {
+    "total_packets_zero": 0,
+    "total_bytes_zero": 0,
+    "spkts_zero": 0,
+    "dpkts_zero": 1194,
+    "dur_zero": 0
+  },
+  "performance_and_memory": {
+    "baseline_v1_seconds": 0.0475,
+    "engineered_v2_seconds": 0.1693,
+    "baseline_v1_matrix_bytes": 1057491,
+    "engineered_v2_matrix_bytes": 1446291,
+    "tracemalloc_peak_bytes_engineered_v2": 3199060
+  },
+  "class_conditional_derived_means": {
+    "0": {
+      "total_packets": 45.486127,
+      "total_bytes": 33861.271039,
+      "source_packet_share": 0.647024,
+      "source_byte_share": 0.583565,
+      "source_bytes_per_packet": 402.094645,
+      "destination_bytes_per_packet": 531.0085,
+      "zero_duration": 0.0,
+      "log_packet_rate": 3.786143,
+      "log_byte_rate": 9.46276
+    },
+    "1": {
+      "total_packets": 70.897016,
+      "total_bytes": 37498.285852,
+      "source_packet_share": 0.807815,
+      "source_byte_share": 0.868417,
+      "source_bytes_per_packet": 485.070227,
+      "destination_bytes_per_packet": 158.612274,
+      "zero_duration": 0.0,
+      "log_packet_rate": 4.18712,
+      "log_byte_rate": 9.571452
+    }
+  },
+  "numeric_feature_stats": {
+    "dur": {
+      "dtype": "float64",
+      "min": 0.00256,
+      "p25": 0.09327650000000001,
+      "median": 0.250718,
+      "mean": 1.4217750609259259,
+      "p75": 0.87837275,
+      "max": 82.761399,
+      "std": 3.7567205594065647,
+      "zero_fraction": 0.0,
+      "non_finite_count": 0
+    },
+    "spkts": {
+      "dtype": "float64",
+      "min": 1.0,
+      "p25": 2.0,
+      "median": 8.0,
+      "mean": 28.486666666666668,
+      "p75": 31.0,
+      "max": 1556.0,
+      "std": 55.00424311370174,
+      "zero_fraction": 0.0,
+      "non_finite_count": 0
+    },
+    "dpkts": {
+      "dtype": "float64",
+      "min": 0.0,
+      "p25": 1.0,
+      "median": 5.0,
+      "mean": 21.888703703703705,
+      "p75": 20.0,
+      "max": 2899.0,
+      "std": 65.27851355886756,
+      "zero_fraction": 0.22111111111111112,
+      "non_finite_count": 0
+    },
+    "sbytes": {
+      "dtype": "float64",
+      "min": 10.0,
+      "p25": 266.0,
+      "median": 2641.5,
+      "mean": 18497.204074074074,
+      "p75": 14242.0,
+      "max": 1045123.0,
+      "std": 51806.80520496614,
+      "zero_fraction": 0.0,
+      "non_finite_count": 0
+    },
+    "dbytes": {
+      "dtype": "float64",
+      "min": 0.0,
+      "p25": 95.0,
+      "median": 1830.0,
+      "mean": 16063.855555555556,
+      "p75": 10783.75,
+      "max": 3046304.0,
+      "std": 65289.749715127,
+      "zero_fraction": 0.22111111111111112,
+      "non_finite_count": 0
+    },
+    "total_packets": {
+      "dtype": "float64",
+      "min": 1.0,
+      "p25": 3.0,
+      "median": 15.0,
+      "mean": 50.37537037037037,
+      "p75": 55.0,
+      "max": 4455.0,
+      "std": 112.26817288091384,
+      "zero_fraction": 0.0,
+      "non_finite_count": 0
+    },
+    "total_bytes": {
+      "dtype": "float64",
+      "min": 10.0,
+      "p25": 439.0,
+      "median": 5916.0,
+      "mean": 34561.05962962963,
+      "p75": 29915.25,
+      "max": 3221958.0,
+      "std": 98216.08245715917,
+      "zero_fraction": 0.0,
+      "non_finite_count": 0
+    },
+    "source_packet_share": {
+      "dtype": "float64",
+      "min": 0.06976744186046512,
+      "p25": 0.5,
+      "median": 0.6666666666666666,
+      "mean": 0.6779617843272187,
+      "p75": 0.8857142857142857,
+      "max": 1.0,
+      "std": 0.23344632532234502,
+      "zero_fraction": 0.0,
+      "non_finite_count": 0
+    },
+    "source_byte_share": {
+      "dtype": "float64",
+      "min": 0.01525060378280101,
+      "p25": 0.37829914290182737,
+      "median": 0.6627478449175102,
+      "mean": 0.6383726572487258,
+      "p75": 0.9557918281254367,
+      "max": 1.0,
+      "std": 0.3032295101894045,
+      "zero_fraction": 0.0,
+      "non_finite_count": 0
+    },
+    "source_bytes_per_packet": {
+      "dtype": "float64",
+      "min": 10.0,
+      "p25": 107.5,
+      "median": 253.92105263157896,
+      "mean": 418.0597615234569,
+      "p75": 557.1102941176471,
+      "max": 5351.765957446809,
+      "std": 478.55078252588686,
+      "zero_fraction": 0.0,
+      "non_finite_count": 0
+    },
+    "destination_bytes_per_packet": {
+      "dtype": "float64",
+      "min": 0.0,
+      "p25": 58.5,
+      "median": 267.3963414634146,
+      "mean": 459.35670785161255,
+      "p75": 660.2967741935483,
+      "max": 6137.0,
+      "std": 570.9114208559505,
+      "zero_fraction": 0.22111111111111112,
+      "non_finite_count": 0
+    },
+    "zero_duration": {
+      "dtype": "int64",
+      "min": 0.0,
+      "p25": 0.0,
+      "median": 0.0,
+      "mean": 0.0,
+      "p75": 0.0,
+      "max": 0.0,
+      "std": 0.0,
+      "zero_fraction": 1.0,
+      "non_finite_count": 0
+    },
+    "log_packet_rate": {
+      "dtype": "float64",
+      "min": 0.3229193767294618,
+      "p25": 2.934354698734929,
+      "median": 3.809884113431335,
+      "mean": 3.8632934668118915,
+      "p75": 4.739998719534478,
+      "max": 9.185627983227,
+      "std": 1.3107747581885265,
+      "zero_fraction": 0.0,
+      "non_finite_count": 0
+    },
+    "log_byte_rate": {
+      "dtype": "float64",
+      "min": 3.708656281233605,
+      "p25": 8.282978360123327,
+      "median": 9.575677881804813,
+      "mean": 9.48367321973674,
+      "p75": 10.708564828028557,
+      "max": 15.11869962914451,
+      "std": 1.7583451367778935,
+      "zero_fraction": 0.0,
+      "non_finite_count": 0
+    }
+  },
+  "limitations": [
+    "Development training statistics only; held-out test set excluded.",
+    "Observed class differences show statistical association, not causal proof of malicious intent.",
+    "engineered_v2 has not yet been evaluated via controlled classifier training (deferred to TASK 005)."
+  ],
+  "validation_compatibility_check": {
+    "validation_rows": 1800,
+    "validation_features_finite": true
+  }
+}

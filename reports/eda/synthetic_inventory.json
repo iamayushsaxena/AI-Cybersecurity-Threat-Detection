@@ -1,0 +1,219 @@
+{
+  "generated_at_utc": "2026-12-04T05:58:22.195355+00:00",
+  "scope": "synthetic_and_bundled_demo_only",
+  "datasets": [
+    {
+      "source": "threat_detection.simulate (seed=42, episodes=180, rows=50)",
+      "data_domain": "synthetic",
+      "relative_path": "data/synthetic.csv",
+      "sha256": "6F9AAF19C3744D6E7A5F65D283B73A3B103705986B5DC7E25AF37F5B959CA67B",
+      "record_count": 9000,
+      "column_count": 13,
+      "feature_count": 8,
+      "analysis_partition": "full_structural_integrity_plus_dev_eda_60_20_split",
+      "feature_validation": "PASS",
+      "label_validation": "PASS",
+      "data_quality": {
+        "missing_values": {
+          "dur": 0,
+          "spkts": 0,
+          "dpkts": 0,
+          "sbytes": 0,
+          "dbytes": 0
+        },
+        "whitespace_only_values": {
+          "dur": 0,
+          "spkts": 0,
+          "dpkts": 0,
+          "sbytes": 0,
+          "dbytes": 0
+        },
+        "unsupported_type_values": {
+          "dur": 0,
+          "spkts": 0,
+          "dpkts": 0,
+          "sbytes": 0,
+          "dbytes": 0
+        },
+        "numerical_parsing_failures": {
+          "dur": 0,
+          "spkts": 0,
+          "dpkts": 0,
+          "sbytes": 0,
+          "dbytes": 0
+        },
+        "non_finite_numeric": {
+          "dur": 0,
+          "spkts": 0,
+          "dpkts": 0,
+          "sbytes": 0,
+          "dbytes": 0
+        },
+        "numeric_overflow": {
+          "dur": 0,
+          "spkts": 0,
+          "dpkts": 0,
+          "sbytes": 0,
+          "dbytes": 0
+        },
+        "numeric_underflow": {
+          "dur": 0,
+          "spkts": 0,
+          "dpkts": 0,
+          "sbytes": 0,
+          "dbytes": 0
+        },
+        "negative_numeric": {
+          "dur": 0,
+          "spkts": 0,
+          "dpkts": 0,
+          "sbytes": 0,
+          "dbytes": 0
+        },
+        "fractional_counts": {
+          "spkts": 0,
+          "dpkts": 0,
+          "sbytes": 0,
+          "dbytes": 0
+        },
+        "out_of_range_counts": {
+          "spkts": 0,
+          "dpkts": 0,
+          "sbytes": 0,
+          "dbytes": 0
+        },
+        "max_exact_count_safeguard": 9007199254740991,
+        "fractional_count_columns_checked": [
+          "spkts",
+          "dpkts",
+          "sbytes",
+          "dbytes"
+        ],
+        "fractional_counts_excluded": [
+          "dur"
+        ],
+        "overlapping_error_categories_note": "Missing/blank values, unsupported Python/NumPy/Pandas types (bool, complex, datetime, timedelta), literal non-finite tokens (nan/inf), float64 overflow literals (1e309/-1e309), and ordinary non-numeric parsing failures (abc) are mutually exclusive. Finite negative fractional count values (e.g. -1.5 in spkts) appear in both negative_numeric and fractional_counts; count tokens like \"9007199254740992.5\" appear in both fractional_counts and out_of_range_counts. Nonzero decimals underflowing float64 (e.g. 1e-400, -1e-400) are tracked in numeric_underflow.",
+        "categorical_empty": {
+          "proto": 0,
+          "service": 0,
+          "state": 0
+        },
+        "categorical_overlong": {
+          "proto": 0,
+          "service": 0,
+          "state": 0
+        }
+      },
+      "class_distribution": {
+        "0": 7340,
+        "1": 1660
+      },
+      "available": true
+    },
+    {
+      "source": "bundled sample (seed=2026, episodes=8, rows=25, unlabeled)",
+      "data_domain": "synthetic_demo",
+      "relative_path": "data/sample/demo_flows.csv",
+      "sha256": "33EDB740E31EEF276B744A9D4CC7C8477FFC99BBA84FDECFC2E5E1B261FDE4C7",
+      "record_count": 200,
+      "column_count": 11,
+      "feature_count": 8,
+      "analysis_partition": "unlabeled_inference_demo",
+      "feature_validation": "PASS",
+      "label_validation": "NOT APPLICABLE",
+      "data_quality": {
+        "missing_values": {
+          "dur": 0,
+          "spkts": 0,
+          "dpkts": 0,
+          "sbytes": 0,
+          "dbytes": 0
+        },
+        "whitespace_only_values": {
+          "dur": 0,
+          "spkts": 0,
+          "dpkts": 0,
+          "sbytes": 0,
+          "dbytes": 0
+        },
+        "unsupported_type_values": {
+          "dur": 0,
+          "spkts": 0,
+          "dpkts": 0,
+          "sbytes": 0,
+          "dbytes": 0
+        },
+        "numerical_parsing_failures": {
+          "dur": 0,
+          "spkts": 0,
+          "dpkts": 0,
+          "sbytes": 0,
+          "dbytes": 0
+        },
+        "non_finite_numeric": {
+          "dur": 0,
+          "spkts": 0,
+          "dpkts": 0,
+          "sbytes": 0,
+          "dbytes": 0
+        },
+        "numeric_overflow": {
+          "dur": 0,
+          "spkts": 0,
+          "dpkts": 0,
+          "sbytes": 0,
+          "dbytes": 0
+        },
+        "numeric_underflow": {
+          "dur": 0,
+          "spkts": 0,
+          "dpkts": 0,
+          "sbytes": 0,
+          "dbytes": 0
+        },
+        "negative_numeric": {
+          "dur": 0,
+          "spkts": 0,
+          "dpkts": 0,
+          "sbytes": 0,
+          "dbytes": 0
+        },
+        "fractional_counts": {
+          "spkts": 0,
+          "dpkts": 0,
+          "sbytes": 0,
+          "dbytes": 0
+        },
+        "out_of_range_counts": {
+          "spkts": 0,
+          "dpkts": 0,
+          "sbytes": 0,
+          "dbytes": 0
+        },
+        "max_exact_count_safeguard": 9007199254740991,
+        "fractional_count_columns_checked": [
+          "spkts",
+          "dpkts",
+          "sbytes",
+          "dbytes"
+        ],
+        "fractional_counts_excluded": [
+          "dur"
+        ],
+        "overlapping_error_categories_note": "Missing/blank values, unsupported Python/NumPy/Pandas types (bool, complex, datetime, timedelta), literal non-finite tokens (nan/inf), float64 overflow literals (1e309/-1e309), and ordinary non-numeric parsing failures (abc) are mutually exclusive. Finite negative fractional count values (e.g. -1.5 in spkts) appear in both negative_numeric and fractional_counts; count tokens like \"9007199254740992.5\" appear in both fractional_counts and out_of_range_counts. Nonzero decimals underflowing float64 (e.g. 1e-400, -1e-400) are tracked in numeric_underflow.",
+        "categorical_empty": {
+          "proto": 0,
+          "service": 0,
+          "state": 0
+        },
+        "categorical_overlong": {
+          "proto": 0,
+          "service": 0,
+          "state": 0
+        }
+      },
+      "class_distribution": null,
+      "available": true
+    }
+  ]
+}

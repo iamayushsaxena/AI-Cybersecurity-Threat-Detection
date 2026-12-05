@@ -1,0 +1,50 @@
+{
+  "evaluation_domain": "synthetic",
+  "evaluation_execution_id": "eval_20261204T092442Z_84d4a87d",
+  "canonical_execution_dir": "outputs/evaluations/task006/synthetic/eval_20261204T092442Z_84d4a87d",
+  "dataset_identity": "data/evaluation/synthetic_final.csv",
+  "dataset_sha256": "E5D02C5A53C8A054BE5FD7C028E738118283A134096EE12E6186039F2C2497D3",
+  "frozen_model_experiment_id": "exp_05_random_forest__engineered_v2",
+  "frozen_model_run_id": "01a9f5f2987d2f9b",
+  "frozen_artifact_sha256": "E682DECFA6DA63610129572241230A781FB96F218AAD4BA5D8EF790E6D06B7E8",
+  "feature_version": "engineered_v2",
+  "frozen_threshold": 0.4080757234422016,
+  "analysis_scope": "FINAL_HELD_OUT_EVALUATION_NO_REFITTING",
+  "false_positives": {
+    "total_fp": 968,
+    "overall_fpr": 0.13075780089153047,
+    "share_of_total_alerts": 0.43880326382592927,
+    "by_category": {
+      "normal_failed": 611,
+      "normal_bulk": 174,
+      "normal_web": 121,
+      "normal_dns": 62
+    },
+    "score_distribution": {
+      "min": 0.40898734852174967,
+      "p25": 0.46863013468019366,
+      "median": 0.5489369788942111,
+      "p75": 0.6522048273137395,
+      "max": 0.9849837788057247,
+      "mean": 0.5738088198391503
+    }
+  },
+  "false_negatives": {
+    "total_fn": 359,
+    "overall_fnr": 0.2247964934251722,
+    "by_category": {
+      "scan_like": 232,
+      "unusual_transfer": 101,
+      "flood_like": 26
+    },
+    "score_distribution": {
+      "min": 0.004225023342670401,
+      "p25": 0.1589083336082137,
+      "median": 0.25780192191976903,
+      "p75": 0.32738861801284747,
+      "max": 0.4076287545422632,
+      "mean": 0.24337754062632513
+    },
+    "terminology_note": "Missed records represent missed attack-labeled flow records, not confirmed organizational security incidents."
+  }
+}

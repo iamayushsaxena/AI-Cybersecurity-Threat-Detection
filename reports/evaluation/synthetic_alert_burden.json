@@ -1,0 +1,80 @@
+{
+  "evaluation_domain": "synthetic",
+  "evaluation_execution_id": "eval_20261204T092442Z_84d4a87d",
+  "canonical_execution_dir": "outputs/evaluations/task006/synthetic/eval_20261204T092442Z_84d4a87d",
+  "dataset_identity": "data/evaluation/synthetic_final.csv",
+  "dataset_sha256": "E5D02C5A53C8A054BE5FD7C028E738118283A134096EE12E6186039F2C2497D3",
+  "frozen_model_experiment_id": "exp_05_random_forest__engineered_v2",
+  "frozen_model_run_id": "01a9f5f2987d2f9b",
+  "frozen_artifact_sha256": "E682DECFA6DA63610129572241230A781FB96F218AAD4BA5D8EF790E6D06B7E8",
+  "feature_version": "engineered_v2",
+  "frozen_threshold": 0.4080757234422016,
+  "analysis_scope": "FINAL_HELD_OUT_EVALUATION_NO_REFITTING",
+  "actual_evaluation_burden": {
+    "evaluated_records": 9000,
+    "predicted_alert_count": 2206,
+    "actual_alert_rate": 0.2451111111111111,
+    "false_alerts_per_1000_benign": 130.75780089153045,
+    "missed_positives_per_1000_positive": 224.7964934251722,
+    "fraction_of_alerts_positive": 0.5611967361740707
+  },
+  "hypothetical_volume": 10000,
+  "hypothetical_sensitivity": [
+    {
+      "prevalence": 0.001,
+      "prevalence_pct": 0.1,
+      "hypothetical_flows": 10000,
+      "expected_positives": 10.0,
+      "expected_negatives": 9990.0,
+      "expected_true_alerts": 7.752035065748278,
+      "expected_false_alerts": 1306.2704309063893,
+      "expected_total_alerts": 1314.0224659721375,
+      "hypothetical_precision": 0.0058994691997242095
+    },
+    {
+      "prevalence": 0.005,
+      "prevalence_pct": 0.5,
+      "hypothetical_flows": 10000,
+      "expected_positives": 50.0,
+      "expected_negatives": 9950.0,
+      "expected_true_alerts": 38.76017532874139,
+      "expected_false_alerts": 1301.040118870728,
+      "expected_total_alerts": 1339.8002941994694,
+      "hypothetical_precision": 0.028929815507990012
+    },
+    {
+      "prevalence": 0.01,
+      "prevalence_pct": 1.0,
+      "hypothetical_flows": 10000,
+      "expected_positives": 100.0,
+      "expected_negatives": 9900.0,
+      "expected_true_alerts": 77.52035065748278,
+      "expected_false_alerts": 1294.5022288261516,
+      "expected_total_alerts": 1372.0225794836344,
+      "hypothetical_precision": 0.05650078345405791
+    },
+    {
+      "prevalence": 0.05,
+      "prevalence_pct": 5.0,
+      "hypothetical_flows": 10000,
+      "expected_positives": 500.0,
+      "expected_negatives": 9500.0,
+      "expected_true_alerts": 387.60175328741394,
+      "expected_false_alerts": 1242.1991084695394,
+      "expected_total_alerts": 1629.8008617569533,
+      "hypothetical_precision": 0.23782154150389428
+    },
+    {
+      "prevalence": 0.1,
+      "prevalence_pct": 10.0,
+      "hypothetical_flows": 10000,
+      "expected_positives": 1000.0,
+      "expected_negatives": 9000.0,
+      "expected_true_alerts": 775.2035065748279,
+      "expected_false_alerts": 1176.8202080237743,
+      "expected_total_alerts": 1952.023714598602,
+      "hypothetical_precision": 0.39712811928324054
+    }
+  ],
+  "assumption_note": "Hypothetical calculations assume measured final recall and FPR stay constant across varying malicious traffic prevalences; not established for live enterprise environments."
+}

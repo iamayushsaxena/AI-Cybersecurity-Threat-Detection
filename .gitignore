@@ -1,0 +1,72 @@
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Python bytecode and caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+.coverage
+htmlcov/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+
+# OS metadata, IDE private config & temporary browser/editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+*.tmp
+*.bak
+chrome_profile/
+*chromedriver*
+
+# Archives (starter bundle & review packages)
+*.zip
+
+# Private telemetry and local uploaded captures
+*.pcap
+*.pcapng
+/uploads/
+
+# Serialized model artifacts
+*.joblib
+*.pkl
+*.pickle
+
+# Raw and locally generated datasets (keep .gitkeep and bundled data/sample/)
+data/raw/*
+!data/raw/.gitkeep
+data/synthetic.csv
+/data/evaluation/*.csv
+
+# Trained model artifacts (keep .gitkeep)
+models/*
+!models/.gitkeep
+
+# Runtime inference outputs (keep .gitkeep)
+outputs/*
+!outputs/.gitkeep
+/outputs/detection/
+/outputs/experiments/
+
+# Logs and local UNSW-NB15 / combined benchmark & quality reports
+*.log
+reports/unsw_*
+reports/eda/unsw_*
+reports/eda/dataset_inventory.json
+reports/data_quality/unsw_*
+reports/feature_engineering/unsw_*
+reports/model_development/unsw_*
+/outputs/evaluations/
+/reports/evaluation/unsw_*

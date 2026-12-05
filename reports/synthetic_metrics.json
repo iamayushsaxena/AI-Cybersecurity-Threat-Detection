@@ -1,0 +1,143 @@
+{
+  "mode": "synthetic",
+  "seed": 42,
+  "trees": 120,
+  "sklearn_version": "1.8.0",
+  "features": [
+    "dur",
+    "spkts",
+    "dpkts",
+    "sbytes",
+    "dbytes",
+    "proto",
+    "service",
+    "state"
+  ],
+  "split_rows": {
+    "train": 5400,
+    "validation": 1800,
+    "test": 1800
+  },
+  "selected_model": "random_forest",
+  "threshold": 0.4437398057687319,
+  "validation": {
+    "logistic_regression": {
+      "accuracy": 0.8522222222222222,
+      "precision": 0.6029411764705882,
+      "recall": 0.5093167701863354,
+      "f1": 0.5521885521885522,
+      "f2": 0.5256410256410257,
+      "average_precision": 0.599618036890378,
+      "roc_auc": 0.879955706469209,
+      "false_positive_rate": 0.07307171853856563,
+      "tn": 1370,
+      "fp": 108,
+      "fn": 158,
+      "tp": 164,
+      "rows": 1800,
+      "prevalence": 0.17888888888888888,
+      "threshold": 0.7448496116872636,
+      "precision_target_met": true
+    },
+    "random_forest": {
+      "accuracy": 0.865,
+      "precision": 0.6020671834625323,
+      "recall": 0.7236024844720497,
+      "f1": 0.6572637517630465,
+      "f2": 0.6955223880597015,
+      "average_precision": 0.7442440058392129,
+      "roc_auc": 0.9145920708696492,
+      "false_positive_rate": 0.10419485791610285,
+      "tn": 1324,
+      "fp": 154,
+      "fn": 89,
+      "tp": 233,
+      "rows": 1800,
+      "prevalence": 0.17888888888888888,
+      "threshold": 0.4437398057687319,
+      "precision_target_met": true
+    }
+  },
+  "test": {
+    "accuracy": 0.8522222222222222,
+    "precision": 0.5397590361445783,
+    "recall": 0.7491638795986622,
+    "f1": 0.6274509803921569,
+    "f2": 0.6952203600248293,
+    "average_precision": 0.7548270993667469,
+    "roc_auc": 0.911272083939581,
+    "false_positive_rate": 0.12724850099933377,
+    "tn": 1310,
+    "fp": 191,
+    "fn": 75,
+    "tp": 224,
+    "rows": 1800,
+    "prevalence": 0.1661111111111111
+  },
+  "overlap": {
+    "test_rows_matching_development_features": 0,
+    "train_validation_shared_feature_hashes": 0
+  },
+  "constant_score_test_ap": 0.1661111111111111,
+  "novel_feature_test_subset": {
+    "accuracy": 0.8522222222222222,
+    "precision": 0.5397590361445783,
+    "recall": 0.7491638795986622,
+    "f1": 0.6274509803921569,
+    "f2": 0.6952203600248293,
+    "average_precision": 0.7548270993667469,
+    "roc_auc": 0.911272083939581,
+    "false_positive_rate": 0.12724850099933377,
+    "tn": 1310,
+    "fp": 191,
+    "fn": 75,
+    "tp": 224,
+    "rows": 1800,
+    "prevalence": 0.1661111111111111
+  },
+  "category_alert_rates": [
+    {
+      "category": "flood_like",
+      "label": 1,
+      "size": 117,
+      "mean": 0.9401709401709402
+    },
+    {
+      "category": "normal_bulk",
+      "label": 0,
+      "size": 249,
+      "mean": 0.14457831325301204
+    },
+    {
+      "category": "normal_dns",
+      "label": 0,
+      "size": 362,
+      "mean": 0.04419889502762431
+    },
+    {
+      "category": "normal_failed",
+      "label": 0,
+      "size": 250,
+      "mean": 0.46
+    },
+    {
+      "category": "normal_web",
+      "label": 0,
+      "size": 640,
+      "mean": 0.0375
+    },
+    {
+      "category": "scan_like",
+      "label": 1,
+      "size": 89,
+      "mean": 0.5280898876404494
+    },
+    {
+      "category": "unusual_transfer",
+      "label": 1,
+      "size": 93,
+      "mean": 0.7204301075268817
+    }
+  ],
+  "run_id": "4b9a48d088d80667"
+}
