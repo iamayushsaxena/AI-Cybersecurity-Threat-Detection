@@ -338,7 +338,10 @@ def test_cloud_demo_apptest_multi_visitor_isolation_and_full_flow(monkeypatch: p
     assert visitor_a.session_state['selected_profile'] == LEGACY_V1_PROFILE
     assert list(visitor_a.sidebar.radio(key='input_source_mode').options) == list(PUBLIC_DEMO_INPUT_SOURCES.keys())
     assert 'Upload CSV' not in visitor_a.sidebar.radio(key='input_source_mode').options
-    assert any('Public Demonstration Mode' in getattr(info, 'value', '') for info in visitor_a.info)
+    assert any(
+        'Public Demonstration Mode' in f"{getattr(info.proto, 'title', '')}\n{getattr(info, 'value', '')}"
+        for info in visitor_a.info
+    )
 
     # Visitor A analyzes Bundled Sample (200 flows)
     visitor_a.sidebar.radio(key='selected_section').set_value('Analyze Traffic').run()
@@ -390,16 +393,42 @@ def test_cloud_demo_apptest_multi_visitor_isolation_and_full_flow(monkeypatch: p
         assert not visitor_a.exception
         assert len(visitor_a.session_state['active_analysis']['triage_history']) == 1
 
-    # Model Evaluation for active cloud demo model displays live bootstrapped report, NOT TASK 006 V2
+    # Model Evaluation for active cloud demo model displays live bootstrapped report with structured KPIs & burden projection
     visitor_a.sidebar.radio(key='selected_section').set_value('Model Evaluation').run()
     assert not visitor_a.exception
     assert any('Cloud Demonstration Baseline Metrics' in info.value for info in visitor_a.info)
+    assert any('Baseline Evaluation Scope' in info.value for info in visitor_a.info)
 
-    # Switching Visitor A to unavailable Evaluated V2 must NOT fall back silently
+    live_rep = json.loads((REPO_ROOT / 'outputs/cloud_demo/reports/synthetic_metrics.json').read_text(encoding='utf-8'))
+    live_test = live_rep['test']
+    eval_metrics = {m.label: m.value for m in visitor_a.metric}
+    assert eval_metrics['Average Precision'] == f"{float(live_test['average_precision']):.4f}"
+    assert eval_metrics['ROC-AUC'] == f"{float(live_test['roc_auc']):.4f}"
+    assert eval_metrics['Precision'] == f"{float(live_test['precision']):.4f}"
+    assert eval_metrics['Recall'] == f"{float(live_test['recall']):.4f}"
+    assert eval_metrics['False Positive Rate'] == f"{float(live_test['false_positive_rate']) * 100:.2f}%"
+    assert eval_metrics['Accuracy'] == f"{float(live_test['accuracy']):.4f}"
+    assert eval_metrics['F1 Score'] == f"{float(live_test['f1']):.4f}"
+    assert eval_metrics['F2 Score'] == f"{float(live_test['f2']):.4f}"
+    assert eval_metrics['TP / FN'] == f"{int(live_test['tp']):,} / {int(live_test['fn']):,}"
+    assert eval_metrics['TN / FP'] == f"{int(live_test['tn']):,} / {int(live_test['fp']):,}"
+    assert eval_metrics['Assumed Recall / FPR'] == f"{float(live_test['recall']):.3f} / {float(live_test['false_positive_rate']) * 100:.2f}%"
+    assert 'Expected True Alerts' in eval_metrics
+    assert 'Expected False Alerts' in eval_metrics
+    assert 'Hypothetical Alert Precision' in eval_metrics
+
+    eval_raw_exps = [e for e in visitor_a.expander if e.label == 'View Raw JSON / Developer Details']
+    assert len(eval_raw_exps) == 1
+    assert eval_raw_exps[0].proto.expanded is False
+    assert len(eval_raw_exps[0].json) == 1
+    assert len(visitor_a.json) == 1
+
+    # Switching Visitor A to excluded Evaluated V2 renders informational notice (NOT red error) and keeps no silent fallback
     visitor_a.sidebar.selectbox(key='selected_profile').set_value(EVALUATED_V2_PROFILE).run()
     assert not visitor_a.exception
-    assert any('unavailable in Public Demonstration Mode' in err.value for err in visitor_a.sidebar.error)
-    assert any('Unavailable in Public Cloud Deployment' in w.value for w in visitor_a.warning)
+    assert any('Model Not Available in Public Demonstration' in i.value for i in visitor_a.sidebar.info)
+    assert len(visitor_a.sidebar.error) == 0
+    assert any('intentionally excluded from public cloud hosting' in i.value for i in visitor_a.info)
 
     visitor_a.sidebar.radio(key='selected_section').set_value('System Information').run()
     assert not visitor_a.exception
@@ -480,3 +509,95 @@ def test_cloud_demo_rejects_post_bootstrap_artifact_tampering_before_inference(
     assert visitor.session_state['active_analysis']['summary']['total_records'] == 200
     assert visitor.session_state['active_analysis']['descriptor']['artifact_sha256'] == desc['artifact_sha256']
     assert op_load_calls == 0
+
+
+def test_task009d_public_demo_terminology_exclusions_and_real_error_distinction(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Confirm TASK 009D cloud presentation: zero TASK/REV strings, soft info on excluded models, st.error on real failures."""
+    import re
+    import streamlit as st
+    from threat_detection.dashboard import DASHBOARD_SECTIONS
+
+    monkeypatch.delenv('SOC_PUBLIC_DEMO_MODE', raising=False)
+    at = AppTest.from_file(str(REPO_ROOT / 'app.py'), default_timeout=45).run()
+    assert not at.exception
+
+    # 1. Verify improved Public Demonstration Mode banner, accurate artifact-location wording, and zero internal TASK/REV labels across all 6 sections
+    internal_pat = re.compile(r'\b(TASK\s*[-_]?\s*\d+|REV\s*[-_]?\s*\d+)', re.IGNORECASE)
+    inaccurate_location_pat = re.compile(
+        r'(kept|preserved|reserved)\s+in\s+the\s+main\s+(?:research\s+)?repository'
+        r'|(?:artifacts|binaries|models|datasets)\s+in\s+the\s+main\s+(?:research\s+)?repository',
+        re.IGNORECASE,
+    )
+    for sec in DASHBOARD_SECTIONS:
+        at.sidebar.radio(key='selected_section').set_value(sec).run()
+        assert not at.exception
+        rendered = (
+            [el.value for el in at.markdown]
+            + [el.value for el in at.caption]
+            + [f"{getattr(el.proto, 'title', '')}\n{el.value}" for el in at.info]
+            + [f"{getattr(el.proto, 'title', '')}\n{el.value}" for el in at.warning]
+            + [f"{getattr(el.proto, 'title', '')}\n{el.value}" for el in at.error]
+            + [el.value for el in at.success]
+            + [el.value for el in at.subheader]
+            + [el.value for el in at.sidebar.markdown]
+            + [f"{getattr(el.proto, 'title', '')}\n{el.value}" for el in at.sidebar.info]
+            + [el.value for el in at.sidebar.error]
+            + [el.value for el in at.sidebar.caption]
+        )
+        combined = '\n'.join(str(x) for x in rendered)
+        assert not internal_pat.search(combined), f'Internal reference leaked in cloud section {sec}: {internal_pat.search(combined)}'
+        assert not inaccurate_location_pat.search(combined), f'Inaccurate repository artifact wording in cloud section {sec}: {inaccurate_location_pat.search(combined)}'
+        assert any(
+            getattr(info.proto, 'title', '') == 'Public Demonstration Mode'
+            and 'reproducible synthetic baseline' in info.value
+            and 'maintained separately in the local research environment' in info.value
+            for info in at.info
+        )
+
+    # 2. All 3 intentionally excluded domain/profile combinations show st.info (NOT st.error), disable Analyze, include docs link, and avoid inaccurate wording
+    for dom, prof in (
+        ('synthetic', EVALUATED_V2_PROFILE),
+        ('unsw', EVALUATED_V2_PROFILE),
+        ('unsw', LEGACY_V1_PROFILE),
+    ):
+        at.sidebar.radio(key='selected_section').set_value('Analyze Traffic').run()
+        at.sidebar.selectbox(key='selected_domain').set_value(dom).run()
+        at.sidebar.selectbox(key='selected_profile').set_value(prof).run()
+        assert not at.exception
+        assert len(at.sidebar.error) == 0
+        assert len(at.error) == 0
+        assert any('Model Not Available in Public Demonstration' in i.value for i in at.sidebar.info)
+        assert any('Legacy V1 — Cloud Demo Baseline' in i.value for i in at.info)
+        assert any('github.com/iamayushsaxena/AI-Cybersecurity-Threat-Detection' in i.value for i in at.info)
+        assert any('maintained separately in the local research environment' in i.value for i in at.info)
+        assert not any(inaccurate_location_pat.search(i.value) for i in list(at.info) + list(at.sidebar.info))
+        assert at.button(key='run_analyze_traffic_btn').disabled is True
+
+        at.sidebar.radio(key='selected_section').set_value('Model Evaluation').run()
+        assert not at.exception
+        assert len(at.error) == 0
+        assert len(at.warning) == 0
+        assert any('intentionally excluded from public cloud hosting' in i.value for i in at.info)
+        assert any('maintained separately in the local research environment' in i.value for i in at.info)
+        assert not any(inaccurate_location_pat.search(i.value) for i in at.info)
+
+    # 3. Genuine integrity/bootstrap error on synthetic Legacy V1 STILL surfaces prominent st.error (not soft info)
+    import threat_detection.cloud_demo as cloud_mod
+
+    st.cache_resource.clear()
+    monkeypatch.setattr(
+        cloud_mod,
+        'ensure_cloud_demo_model',
+        lambda **kwargs: (_ for _ in ()).throw(ValueError('Simulated checksum integrity mismatch')),
+    )
+    try:
+        broken = AppTest.from_file(str(REPO_ROOT / 'app.py'), default_timeout=45).run()
+        assert not broken.exception
+        broken.sidebar.radio(key='selected_section').set_value('Analyze Traffic').run()
+        assert len(broken.sidebar.error) >= 1
+        assert len(broken.error) >= 1
+        assert broken.button(key='run_analyze_traffic_btn').disabled is True
+    finally:
+        st.cache_resource.clear()

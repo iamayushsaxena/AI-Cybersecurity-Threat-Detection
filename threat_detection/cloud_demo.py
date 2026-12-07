@@ -303,7 +303,7 @@ def _deserialize_and_validate_captured_bytes(
         'is_cloud_demo_baseline': True,
         'historical_evaluation_context': {
             'status': 'LEGACY_BASELINE',
-            'disclaimer': 'Cloud synthetic demonstration baseline; separate from frozen TASK 005/006 evaluated_v2 models.',
+            'disclaimer': 'Cloud synthetic demonstration baseline; separate from validated full-research evaluated_v2 models.',
         },
     }
     return bundle, descriptor

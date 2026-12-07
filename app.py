@@ -1,4 +1,4 @@
-"""Local SOC Analyst Console — Offline Network Flow Threat Detection Dashboard (TASK 008)."""
+"""SOC Analyst Dashboard — Network Flow Threat Detection & Public Cloud Demonstration."""
 from __future__ import annotations
 
 import os
@@ -638,6 +638,10 @@ def _fmt_opt_float(val: Any, *, digits: int = 4, fallback: str = 'Loaded on run'
     return f'{float(val):.{digits}f}'
 
 
+PUBLIC_REPO_DOCS_URL = 'https://github.com/iamayushsaxena/AI-Cybersecurity-Threat-Detection#readme'
+PUBLIC_EVAL_DOCS_URL = 'https://github.com/iamayushsaxena/AI-Cybersecurity-Threat-Detection/blob/main/docs/MODEL_EVALUATION.md'
+
+
 def _resolve_domain_profile_availability(
     domain: str,
     *,
@@ -653,9 +657,11 @@ def _resolve_domain_profile_availability(
                 'ready': False,
                 'descriptor': None,
                 'model_dir': 'models',
-                'error_type': 'FileNotFoundError',
+                'error_type': 'ExcludedInPublicDemo',
+                'excluded_in_public_demo': True,
                 'technical_error': (
-                    'Restricted historical artifacts (Evaluated V2 and UNSW-NB15) are excluded in Public Demonstration Mode.'
+                    'Validated full-research models (Evaluated V2 and UNSW-NB15 benchmark artifacts) '
+                    'are intentionally excluded from public demonstration hosting.'
                 ),
             }
             continue
@@ -721,6 +727,8 @@ def _format_profile_label(
 
 def _classify_unavailable_reason(technical_error: str | None, error_type: str | None) -> tuple[str, str]:
     """Classify unavailable model diagnostic into user-readable status badge and reason category."""
+    if error_type == 'ExcludedInPublicDemo':
+        return 'ℹ️ EXCLUDED (Full Research Only)', 'excluded'
     tech = (technical_error or '').lower()
     if any(tok in tech for tok in ('missing', 'not installed', 'no such file', 'absent')) or error_type == 'FileNotFoundError':
         return '🟡 UNAVAILABLE (Artifact Not Installed)', 'missing'
@@ -742,10 +750,12 @@ def _friendly_unavailable_message(
     _, kind = _classify_unavailable_reason(tech, err_type)
     label = 'Legacy V1' if profile == LEGACY_V1_PROFILE else 'Evaluated V2'
     if public_demo:
-        if profile == EVALUATED_V2_PROFILE or domain == 'unsw':
+        if kind == 'excluded' or profile == EVALUATED_V2_PROFILE or domain == 'unsw':
             return (
-                f'{label} for the `{domain}` domain is unavailable in Public Demonstration Mode because frozen '
-                'TASK 005/006 model binaries and UNSW-NB15 artifacts are intentionally excluded from the public repository. '
+                f'`{label}` for the `{domain}` domain is intentionally excluded from public cloud hosting. '
+                'The original trained research models (`Evaluated V2`) and raw UNSW-NB15 datasets are maintained separately '
+                'in the local research environment and are not distributed through the public repository or cloud deployment; '
+                'the research implementation, methodology, and documented evaluation results are available in the GitHub repository. '
                 'Select Domain `synthetic` with `Legacy V1 — Cloud Demo Baseline` for live interactive scoring.'
             )
         return (
@@ -766,6 +776,43 @@ def _friendly_unavailable_message(
         f'{label} is currently unavailable for the {domain} domain because its model artifact '
         'is not installed. Review Model Registry status in System Information.'
     )
+
+
+def _render_model_unavailable_notice(
+    *,
+    domain: str,
+    profile: str,
+    entry: dict[str, Any] | None,
+    public_demo: bool,
+    in_sidebar: bool = False,
+    include_expander: bool = True,
+) -> None:
+    """Render calm info guidance for intentional public-demo exclusions and st.error for real integrity/runtime errors."""
+    tech = (entry or {}).get('technical_error')
+    err_type = (entry or {}).get('error_type')
+    _, kind = _classify_unavailable_reason(tech, err_type)
+    friendly_msg = _friendly_unavailable_message(domain, profile, entry, public_demo=public_demo)
+
+    if public_demo and kind == 'excluded':
+        if in_sidebar:
+            st.info(
+                f'**Model Not Available in Public Demonstration**\n\n{friendly_msg}\n\n'
+                f'[View Repository Documentation]({PUBLIC_REPO_DOCS_URL})',
+                icon='ℹ️',
+            )
+        else:
+            st.info(
+                f'{friendly_msg}\n\n[View Repository Documentation]({PUBLIC_REPO_DOCS_URL})',
+                title='Model Not Available in Public Demonstration',
+                icon='ℹ️',
+            )
+    else:
+        prefix = 'Model Unavailable (No Silent Fallback): ' if in_sidebar else 'Model Unavailable: '
+        st.error(f'{prefix}{friendly_msg}')
+
+    if include_expander and tech and kind != 'excluded':
+        with st.expander('Technical Details', expanded=False):
+            st.code(tech, language=None)
 
 
 @st.cache_resource(max_entries=2)
@@ -892,9 +939,9 @@ def _render_sidebar(
             ),
             key='selected_profile',
             help=(
-                'Legacy V1 Cloud Demo Baseline runs an isolated synthetic model; Evaluated V2 historical binaries are excluded from public hosting.'
+                'Legacy V1 Cloud Demo Baseline runs an isolated synthetic model; full-research Evaluated V2 binaries are excluded from public hosting.'
                 if public_demo
-                else 'Evaluated V2 uses the verified TASK 005/006 Random Forest champion; Legacy V1 requires historical schema-v1 artifacts.'
+                else 'Evaluated V2 uses the validated Random Forest champion; Legacy V1 requires historical schema-v1 artifacts.'
             ),
         )
 
@@ -985,9 +1032,12 @@ def _render_top_status_bar(
 
     if public_demo:
         st.info(
-            'Running in **Public Demonstration Mode** with session-isolated in-memory state, artificial sample telemetry, '
-            'and a synthetic `legacy_v1` (`baseline_v1` 8-feature) demonstration baseline — distinct from the excluded frozen '
-            'TASK 006 `evaluated_v2` research artifacts. Never submit confidential or production network telemetry to public demos.',
+            'Running with session-isolated in-memory state and bundled artificial network-flow samples using a '
+            'reproducible synthetic baseline (`legacy_v1`, 8-feature schema). The original trained research models '
+            '(`Evaluated V2`) and raw UNSW-NB15 datasets are maintained separately in the local research environment and '
+            'are not distributed through the public repository or cloud deployment; the research implementation, '
+            'methodology, and documented evaluation results are available in the GitHub repository. Never submit '
+            'confidential or production network telemetry to public demos.',
             title='Public Demonstration Mode',
         )
 
@@ -1502,6 +1552,7 @@ def _render_analyze_traffic(
     profile: str,
     live_descriptor: dict[str, Any] | None,
     model_error: str | None,
+    model_entry: dict[str, Any] | None = None,
     staged_df: pd.DataFrame | None,
     input_meta: dict[str, Any] | None,
     input_error: str | None,
@@ -1539,16 +1590,14 @@ def _render_analyze_traffic(
     with col_model:
         st.markdown('**2. Verified Model & Threshold Configuration**')
         if model_error is not None or live_descriptor is None:
-            friendly_msg = _friendly_unavailable_message(
-                domain,
-                profile,
-                {'technical_error': model_error, 'error_type': None},
+            _render_model_unavailable_notice(
+                domain=domain,
+                profile=profile,
+                entry=model_entry,
                 public_demo=public_demo,
+                in_sidebar=False,
+                include_expander=True,
             )
-            st.error(f'Model Unavailable: {friendly_msg}')
-            if model_error:
-                with st.expander('Technical Details', expanded=False):
-                    st.code(model_error, language=None)
         else:
             demo_tag = ' — Synthetic Cloud Demo Baseline' if live_descriptor.get('is_cloud_demo_baseline') else ''
             st.success(
@@ -1564,7 +1613,7 @@ def _render_analyze_traffic(
             if live_descriptor.get('is_cloud_demo_baseline'):
                 st.caption(
                     'Prepared strictly from offline synthetic telemetry (`legacy_v1`, `baseline_v1` 8 features); '
-                    'distinct from excluded frozen TASK 006 `evaluated_v2` research models.'
+                    'separate from excluded validated `evaluated_v2` research models.'
                 )
 
     if ns_error is not None:
@@ -2111,6 +2160,80 @@ def _render_analyst_triage(
     )
 
 
+_EVALUATION_CHART_CAPTIONS: dict[str, str] = {
+    'confusion': 'Held-Out Test Confusion Matrix',
+    'roc': 'Held-Out Test ROC Curve',
+    'pr': 'Held-Out Test Precision-Recall Curve',
+}
+
+
+def _render_evaluation_metric_grid(metrics: dict[str, Any]) -> None:
+    """Render standardized 2x5 evaluation KPI cards shared across Legacy V1 and Evaluated V2."""
+    r1c1, r1c2, r1c3, r1c4, r1c5 = st.columns(5)
+    r1c1.metric('Average Precision', f"{float(metrics['average_precision']):.4f}")
+    r1c2.metric('ROC-AUC', f"{float(metrics['roc_auc']):.4f}")
+    r1c3.metric('Precision', f"{float(metrics['precision']):.4f}")
+    r1c4.metric('Recall', f"{float(metrics['recall']):.4f}")
+    r1c5.metric('False Positive Rate', f"{float(metrics['false_positive_rate']) * 100:.2f}%")
+
+    r2c1, r2c2, r2c3, r2c4, r2c5 = st.columns([0.9, 0.9, 0.9, 1.15, 1.25])
+    r2c1.metric('Accuracy', f"{float(metrics['accuracy']):.4f}")
+    r2c2.metric('F1 Score', f"{float(metrics['f1']):.4f}")
+    r2c3.metric('F2 Score', f"{float(metrics['f2']):.4f}")
+    r2c4.metric('TP / FN', f"{int(metrics['tp']):,} / {int(metrics['fn']):,}")
+    r2c5.metric('TN / FP', f"{int(metrics['tn']):,} / {int(metrics['fp']):,}")
+
+
+def _render_evaluation_charts(charts: dict[str, Any], *, prefix: str = '') -> None:
+    """Render verified evaluation chart images cleanly in a balanced 2-column grid."""
+    if not charts:
+        return
+    st.divider()
+    st.markdown('**Verified Evaluation Charts**')
+    chart_items = list(charts.items())
+    for idx in range(0, len(chart_items), 2):
+        cols = st.columns(2)
+        for offset in range(2):
+            if idx + offset < len(chart_items):
+                cname, cpath = chart_items[idx + offset]
+                label = _EVALUATION_CHART_CAPTIONS.get(cname, cname)
+                caption = f'{prefix}{label}' if prefix else label
+                with cols[offset]:
+                    st.image(cpath, caption=caption, width='stretch')
+
+
+def _render_hypothetical_burden_calculator(*, recall: float, false_positive_rate: float) -> None:
+    """Render the interactive hypothetical alert-burden projection tool using active held-out metrics."""
+    st.divider()
+    st.markdown('**Illustrative Hypothetical Alert-Burden Projection**')
+    st.caption(
+        'Hypothetical modeling tool under constant Recall/FPR assumptions only — '
+        'NOT a verified measurement on real enterprise traffic.'
+    )
+    hc1, hc2, hc3 = st.columns(3)
+    with hc1:
+        hyp_vol = st.number_input('Hypothetical Flows per Window', min_value=100, max_value=10_000_000, value=10_000, step=1000, key='hyp_vol')
+    with hc2:
+        hyp_prev_pct = st.slider('Hypothetical Attack Prevalence (%)', min_value=0.1, max_value=50.0, value=1.0, step=0.1, key='hyp_prev_pct')
+    with hc3:
+        st.metric('Assumed Recall / FPR', f"{float(recall):.3f} / {float(false_positive_rate) * 100:.2f}%")
+
+    proj = compute_hypothetical_burden_projection(
+        float(recall),
+        float(false_positive_rate),
+        volume=int(hyp_vol),
+        prevalence=float(hyp_prev_pct) / 100.0,
+    )
+    pc1, pc2, pc3, pc4 = st.columns(4)
+    pc1.metric('Expected True Alerts', f"{proj['expected_true_alerts']:.1f}")
+    pc2.metric('Expected False Alerts', f"{proj['expected_false_alerts']:.1f}")
+    pc3.metric('Expected Total Alerts', f"{proj['expected_total_alerts']:.1f}")
+    pc4.metric(
+        'Hypothetical Alert Precision',
+        f"{proj['hypothetical_precision'] * 100:.1f}%" if proj['hypothetical_precision'] is not None else 'n/a',
+    )
+
+
 def _render_model_evaluation(
     *,
     domain: str,
@@ -2146,19 +2269,17 @@ def _render_model_evaluation(
             except Exception:
                 loaded_bundle = None
 
-    if profile == LEGACY_V1_PROFILE and public_demo and domain != 'synthetic':
-        st.warning(
-            'Public Demonstration Mode restricts live evaluation to the `synthetic` domain (`Legacy V1 — Cloud Demo Baseline`). '
-            'UNSW-NB15 benchmark artifacts are excluded from public cloud hosting.'
-        )
-        return
-
-    if public_demo and profile == EVALUATED_V2_PROFILE:
-        st.warning(
-            'Historical Frozen `evaluated_v2` Evaluation Artifacts Unavailable in Public Cloud Deployment (`status=EXCLUDED_IN_CLOUD_DEMO`): '
-            'Canonical TASK 006 model binaries, UNSW-NB15 benchmark artifacts, and frozen evaluation bundles are intentionally '
-            'excluded from public GitHub/cloud distribution. Refer to `docs/MODEL_EVALUATION.md` in the repository for documented '
-            'historical TASK 006 results, or switch to `synthetic` / `Legacy V1` to inspect the live cloud demonstration baseline.'
+    if public_demo and (domain != 'synthetic' or profile == EVALUATED_V2_PROFILE):
+        label = 'Legacy V1' if profile == LEGACY_V1_PROFILE else 'Evaluated V2'
+        st.info(
+            f'`{label}` for the `{domain}` domain is intentionally excluded from public cloud hosting. '
+            'The original trained research models (`Evaluated V2`) and raw UNSW-NB15 datasets are maintained separately '
+            'in the local research environment and are not distributed through the public repository or cloud deployment.\n\n'
+            'Select Domain `synthetic` with `Legacy V1 — Cloud Demo Baseline` to inspect the live held-out '
+            'synthetic evaluation metrics and charts, or review the research implementation, methodology, and documented '
+            f'evaluation results in [docs/MODEL_EVALUATION.md]({PUBLIC_EVAL_DOCS_URL}).',
+            title='Model Not Available in Public Demonstration',
+            icon='ℹ️',
         )
         return
 
@@ -2174,20 +2295,50 @@ def _render_model_evaluation(
     if profile == LEGACY_V1_PROFILE:
         if status == 'VERIFIED_LEGACY':
             rep = eval_bundle['report']
+            test_metrics = rep.get('test') if isinstance(rep.get('test'), dict) else {}
             if public_demo and domain == 'synthetic':
                 st.info(
                     'Cloud Demonstration Baseline Metrics (`legacy_v1` / `baseline_v1`): These held-out synthetic split '
-                    'metrics belong strictly to the running demonstration model and are distinct from the excluded historical '
-                    'TASK 006 `evaluated_v2` research champions.',
-                    title='Demonstration Model vs. Historical Research Scope',
+                    'metrics belong strictly to the active demonstration baseline and are separate from the validated '
+                    'full-research `Evaluated V2` Random Forest models.',
+                    title='Demonstration Model Scope',
+                    icon='ℹ️',
                 )
+            rows_txt = f" | Rows: `{int(test_metrics['rows']):,}`" if isinstance(test_metrics.get('rows'), (int, float)) else ''
+            thresh_txt = (
+                f" | Threshold: `{_fmt_opt_float(rep.get('threshold'), digits=6)}`"
+                if rep.get('threshold') is not None
+                else ''
+            )
             st.success(
                 f"Verified {'Cloud Demo Baseline' if (public_demo and domain == 'synthetic') else 'legacy baseline'} report "
-                f"(`run_id`: `{rep.get('run_id')}` | model: `{rep.get('selected_model', 'baseline')}`)"
+                f"(`run_id`: `{rep.get('run_id')}` | model: `{rep.get('selected_model', 'baseline')}`{rows_txt}{thresh_txt})"
             )
-            st.json(rep.get('test', {}))
-            for label, img_path in eval_bundle.get('charts', {}).items():
-                st.image(img_path, caption=f'Legacy {domain} {label}')
+            required_kpi_keys = (
+                'average_precision', 'roc_auc', 'precision', 'recall', 'false_positive_rate',
+                'accuracy', 'f1', 'f2', 'tp', 'fn', 'tn', 'fp',
+            )
+            if all(k in test_metrics for k in required_kpi_keys):
+                _render_evaluation_metric_grid(test_metrics)
+            charts = eval_bundle.get('charts', {})
+            chart_prefix = 'Cloud Demo Baseline — ' if (public_demo and domain == 'synthetic') else 'Legacy Baseline — '
+            _render_evaluation_charts(charts, prefix=chart_prefix)
+            if charts:
+                st.info(
+                    'Baseline Evaluation Scope: Confusion matrix and precision-recall plots are verified for this model; '
+                    'standalone ROC curve images, UNSW generalization checks, and per-category breakdowns are only '
+                    'generated by the full-research Evaluated V2 benchmarks.',
+                    icon='ℹ️',
+                )
+            with st.expander('View Raw JSON / Developer Details', expanded=False):
+                st.json(test_metrics)
+            if isinstance(test_metrics.get('recall'), (int, float)) and isinstance(
+                test_metrics.get('false_positive_rate'), (int, float)
+            ):
+                _render_hypothetical_burden_calculator(
+                    recall=float(test_metrics['recall']),
+                    false_positive_rate=float(test_metrics['false_positive_rate']),
+                )
         else:
             st.warning(eval_bundle.get('note', 'Legacy evaluation report unavailable.'))
         return
@@ -2195,11 +2346,12 @@ def _render_model_evaluation(
     ctx = eval_bundle.get('context', {})
     if status != 'VERIFIED':
         if public_demo:
-            st.warning(
-                f"Historical Frozen `evaluated_v2` Evaluation Artifacts Unavailable in Public Cloud Deployment (`status={status}`): "
-                'Canonical TASK 006 model binaries, UNSW-NB15 benchmark artifacts, and frozen evaluation bundles are intentionally '
-                'excluded from public GitHub distribution. Refer to `docs/MODEL_EVALUATION.md` in the repository for documented '
-                'historical TASK 006 results, or switch to `synthetic` / `Legacy V1` to inspect the live cloud demonstration baseline.'
+            st.info(
+                'Full-research `Evaluated V2` benchmark artifacts are excluded from public cloud hosting. '
+                f'Review documented results in [docs/MODEL_EVALUATION.md]({PUBLIC_EVAL_DOCS_URL}) or switch to '
+                '`synthetic` / `Legacy V1 — Cloud Demo Baseline`.',
+                title='Model Not Available in Public Demonstration',
+                icon='ℹ️',
             )
         else:
             st.error(
@@ -2215,19 +2367,7 @@ def _render_model_evaluation(
     for aux_warn in eval_bundle.get('auxiliary_warnings', []):
         st.warning(f'Auxiliary Report Verification Notice: {aux_warn}')
 
-    r1c1, r1c2, r1c3, r1c4, r1c5 = st.columns(5)
-    r1c1.metric('Average Precision', f"{float(ctx['average_precision']):.4f}")
-    r1c2.metric('ROC-AUC', f"{float(ctx['roc_auc']):.4f}")
-    r1c3.metric('Precision', f"{float(ctx['precision']):.4f}")
-    r1c4.metric('Recall', f"{float(ctx['recall']):.4f}")
-    r1c5.metric('False Positive Rate', f"{float(ctx['false_positive_rate']) * 100:.2f}%")
-
-    r2c1, r2c2, r2c3, r2c4, r2c5 = st.columns([0.9, 0.9, 0.9, 1.15, 1.25])
-    r2c1.metric('Accuracy', f"{float(ctx['accuracy']):.4f}")
-    r2c2.metric('F1 Score', f"{float(ctx['f1']):.4f}")
-    r2c3.metric('F2 Score', f"{float(ctx['f2']):.4f}")
-    r2c4.metric('TP / FN', f"{int(ctx['tp']):,} / {int(ctx['fn']):,}")
-    r2c5.metric('TN / FP', f"{int(ctx['tn']):,} / {int(ctx['fp']):,}")
+    _render_evaluation_metric_grid(ctx)
 
     subsets = eval_bundle.get('subsets', {})
     if domain == 'unsw' and subsets:
@@ -2257,45 +2397,11 @@ def _render_model_evaluation(
         st.dataframe(pd.DataFrame(categories), use_container_width=True, hide_index=True)
 
     charts = eval_bundle.get('charts', {})
-    if charts:
-        st.divider()
-        st.markdown('**Verified Evaluation Charts**')
-        chart_items = list(charts.items())
-        for idx in range(0, len(chart_items), 2):
-            cols = st.columns(2)
-            for offset in range(2):
-                if idx + offset < len(chart_items):
-                    cname, cpath = chart_items[idx + offset]
-                    with cols[offset]:
-                        st.image(cpath, caption=cname, use_container_width=True)
+    _render_evaluation_charts(charts)
 
-    st.divider()
-    st.markdown('**Illustrative Hypothetical Alert-Burden Projection**')
-    st.caption(
-        'Hypothetical modeling tool under constant Recall/FPR assumptions only — '
-        'NOT a verified measurement on real enterprise traffic.'
-    )
-    hc1, hc2, hc3 = st.columns(3)
-    with hc1:
-        hyp_vol = st.number_input('Hypothetical Flows per Window', min_value=100, max_value=10_000_000, value=10_000, step=1000, key='hyp_vol')
-    with hc2:
-        hyp_prev_pct = st.slider('Hypothetical Attack Prevalence (%)', min_value=0.1, max_value=50.0, value=1.0, step=0.1, key='hyp_prev_pct')
-    with hc3:
-        st.metric('Assumed Recall / FPR', f"{float(ctx['recall']):.3f} / {float(ctx['false_positive_rate']) * 100:.2f}%")
-
-    proj = compute_hypothetical_burden_projection(
-        float(ctx['recall']),
-        float(ctx['false_positive_rate']),
-        volume=int(hyp_vol),
-        prevalence=float(hyp_prev_pct) / 100.0,
-    )
-    pc1, pc2, pc3, pc4 = st.columns(4)
-    pc1.metric('Expected True Alerts', f"{proj['expected_true_alerts']:.1f}")
-    pc2.metric('Expected False Alerts', f"{proj['expected_false_alerts']:.1f}")
-    pc3.metric('Expected Total Alerts', f"{proj['expected_total_alerts']:.1f}")
-    pc4.metric(
-        'Hypothetical Alert Precision',
-        f"{proj['hypothetical_precision'] * 100:.1f}%" if proj['hypothetical_precision'] is not None else 'n/a',
+    _render_hypothetical_burden_calculator(
+        recall=float(ctx['recall']),
+        false_positive_rate=float(ctx['false_positive_rate']),
     )
 
 
@@ -2352,7 +2458,7 @@ def _render_system_information(
                     'Decision Threshold': '-',
                     'Artifact SHA-256 Prefix': '-',
                 })
-                if entry.get('technical_error'):
+                if entry.get('technical_error') and not entry.get('excluded_in_public_demo'):
                     diagnostics.append({
                         'Domain': d,
                         'Profile': p,
@@ -2366,11 +2472,13 @@ def _render_system_information(
         st.info(
             'Cloud Demonstration Model Policy: `synthetic` / `Legacy V1` runs an isolated baseline (`baseline_v1`) '
             f'trained once per container from artificial synthetic flows (`bootstrap={init_status}`, `storage={storage_kind}`). '
-            'Frozen TASK 005/006 `Evaluated V2` binaries and UNSW-NB15 artifacts remain excluded from public hosting.'
+            'The original trained research models (`Evaluated V2`) and raw UNSW-NB15 datasets are maintained separately in the '
+            'local research environment and are not distributed through the public repository or cloud deployment; the research '
+            f'implementation, methodology, and documented evaluation results are available in the GitHub repository ([README]({PUBLIC_REPO_DOCS_URL})).'
         )
     else:
         st.info(
-            'Legacy Artifact Note (REV-076): Historical `models/synthetic.joblib` is not installed in this workspace '
+            'Legacy Artifact Note: Historical `models/synthetic.joblib` is not installed in this workspace '
             'and has intentionally NOT been regenerated; selecting `synthetic` with Legacy V1 cleanly blocks '
             'inference without silent fallback to Evaluated V2.'
         )
@@ -2494,9 +2602,17 @@ def main() -> None:
     live_descriptor: dict[str, Any] | None = selected_entry.get('descriptor')
     model_error: str | None = selected_entry.get('technical_error')
     model_dir_str = str(selected_entry.get('model_dir') or 'models')
+    model_entry: dict[str, Any] = dict(selected_entry)
     if public_demo and cloud_bootstrap_error is not None and domain == 'synthetic' and profile == LEGACY_V1_PROFILE:
         live_descriptor = None
         model_error = cloud_bootstrap_error
+        model_entry = {
+            'ready': False,
+            'descriptor': None,
+            'error_type': 'RuntimeError',
+            'excluded_in_public_demo': False,
+            'technical_error': cloud_bootstrap_error,
+        }
 
     staged_df: pd.DataFrame | None = None
     input_meta: dict[str, Any] | None = None
@@ -2545,13 +2661,14 @@ def main() -> None:
                 f"Threshold: {_fmt_opt_float(live_descriptor.get('threshold'), digits=4)}"
             )
         else:
-            st.error(
-                'Model Unavailable (No Silent Fallback): '
-                f"{_friendly_unavailable_message(domain, profile, {'technical_error': model_error, 'error_type': None}, public_demo=public_demo)}"
+            _render_model_unavailable_notice(
+                domain=domain,
+                profile=profile,
+                entry=model_entry,
+                public_demo=public_demo,
+                in_sidebar=True,
+                include_expander=True,
             )
-            if model_error:
-                with st.expander('Technical Details', expanded=False):
-                    st.code(model_error, language=None)
         if input_error is not None:
             st.error(f'Staged Input Error: {input_error}')
         elif input_meta is not None:
@@ -2628,6 +2745,7 @@ def main() -> None:
             profile=profile,
             live_descriptor=live_descriptor,
             model_error=model_error,
+            model_entry=model_entry,
             staged_df=staged_df,
             input_meta=input_meta,
             input_error=input_error,
