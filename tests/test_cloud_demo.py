@@ -18,7 +18,9 @@ from threat_detection.cloud_demo import (
     _load_existing_bootstrap_if_valid,
     ensure_cloud_demo_model,
     is_public_demo_mode,
+    load_verified_cloud_demo_model,
     resolve_writable_cloud_demo_dirs,
+    verify_cloud_demo_artifact_intact,
 )
 from threat_detection.dashboard import (
     build_export_payloads,
@@ -241,8 +243,38 @@ def test_cloud_demo_pre_deserialization_security_checks_and_symlink_rejection(
     art_path.write_bytes(bytes(tampered_bytes))
     rebuilt = ensure_cloud_demo_model(project_root=clean_root, seed=42, trees=40)
     assert rebuilt['status'] == 'INITIALIZED'
+    assert 'bundle' in rebuilt and rebuilt['bundle']['artifact_sha256'] == rebuilt['descriptor']['artifact_sha256']
     assert hashlib.sha256(art_path.read_bytes()).hexdigest().upper() == rebuilt['descriptor']['artifact_sha256']
     assert not (clean_root / 'models' / 'synthetic.joblib').exists()
+
+    # 8b. Forged valid Joblib + recomputed manifest checksum MUST STILL be rejected against pinned identity
+    forged_dir = tmp_path / 'forged_alt'
+    forged_res = ensure_cloud_demo_model(project_root=clean_root, seed=77, trees=40, model_dir=forged_dir / 'm', report_dir=forged_dir / 'r')
+    forged_art_bytes = Path(forged_res['descriptor']['resolved_artifact_path']).read_bytes()
+    forged_man_txt = (Path(forged_res['model_dir']) / DEMO_BOOTSTRAP_MANIFEST_NAME).read_text(encoding='utf-8')
+    art_path.write_bytes(forged_art_bytes)
+    man_path.write_text(forged_man_txt, encoding='utf-8')
+    load_calls = 0
+    with pytest.raises(ValueError, match='failed verification'):
+        load_verified_cloud_demo_model(
+            expected_sha256=rebuilt['descriptor']['artifact_sha256'],
+            expected_size_bytes=rebuilt['descriptor']['artifact_size_bytes'],
+            expected_run_id=rebuilt['descriptor']['run_id'],
+            project_root=clean_root,
+            model_dir=mdir,
+            report_dir=rdir,
+            seed=42,
+            trees=40,
+        )
+    assert load_calls == 0
+    # Restore intact rebuilt bytes & manifest for remaining checks
+    art_path.write_bytes(Path(rebuilt['descriptor']['resolved_artifact_path']).read_bytes() if art_path.read_bytes() != forged_art_bytes else orig_art)
+    ensure_cloud_demo_model(project_root=clean_root, seed=42, trees=40, force_retrain=True)
+
+    # Refresh orig snapshot after rebuild before symlink tests
+    orig_art = art_path.read_bytes()
+    orig_man = man_path.read_text(encoding='utf-8')
+    orig_rep = rep_path.read_text(encoding='utf-8')
 
     # 9. Symlink / reparse point redirection on cached artifact or model_dir is refused BEFORE loading
     evil_target = tmp_path / 'external_untrusted.joblib'
@@ -392,3 +424,59 @@ def test_cloud_demo_apptest_multi_visitor_isolation_and_full_flow(monkeypatch: p
     # Verify ZERO shared disk batches were created under outputs/detection/synthetic/
     after_batches = {p.name for p in det_dir.iterdir()} if det_dir.is_dir() else set()
     assert after_batches == before_batches
+
+
+def test_cloud_demo_rejects_post_bootstrap_artifact_tampering_before_inference(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Confirm dashboard inference reuses verified memory bundle, refuses post-bootstrap disk tampering, and never invokes generic load_operational_model."""
+    monkeypatch.delenv('SOC_PUBLIC_DEMO_MODE', raising=False)
+
+    # Clear cached bootstrap so first AppTest run populates cleanly, then verify zero calls to generic legacy loader
+    import app as dashboard_app
+
+    op_load_calls = 0
+
+    def _forbidden_generic_loader(*args, **kwargs):
+        nonlocal op_load_calls
+        op_load_calls += 1
+        raise AssertionError('Generic load_operational_model must NOT be called in Public Demonstration Mode')
+
+    monkeypatch.setattr(dashboard_app, 'load_operational_model', _forbidden_generic_loader)
+
+    boot = ensure_cloud_demo_model(project_root=REPO_ROOT)
+    desc = boot['descriptor']
+    art_path = Path(desc['resolved_artifact_path'])
+    orig_bytes = art_path.read_bytes()
+
+    visitor = AppTest.from_file(str(REPO_ROOT / 'app.py'), default_timeout=45).run()
+    assert not visitor.exception
+    assert op_load_calls == 0
+
+    try:
+        # Modify cached synthetic.joblib AFTER successful bootstrap and BEFORE dashboard inference
+        tampered = bytearray(orig_bytes)
+        tampered[-1] ^= 0xFF
+        art_path.write_bytes(bytes(tampered))
+
+        with pytest.raises(ValueError, match='checksum mismatch after bootstrap'):
+            verify_cloud_demo_artifact_intact(desc, project_root=REPO_ROOT)
+
+        visitor.sidebar.radio(key='selected_section').set_value('Analyze Traffic').run()
+        assert not visitor.exception
+        visitor.button(key='run_analyze_traffic_btn').click().run(timeout=30)
+        assert not visitor.exception
+        assert visitor.session_state['active_analysis'] is None
+        assert any('Traffic analysis failed safely' in err.value for err in visitor.error)
+        assert op_load_calls == 0
+    finally:
+        # Restore exact verified bytes so workspace cloud cache remains clean
+        art_path.write_bytes(orig_bytes)
+
+    # With restored artifact, inference succeeds cleanly using verified bundle without generic loader
+    visitor.button(key='run_analyze_traffic_btn').click().run(timeout=30)
+    assert not visitor.exception
+    assert visitor.session_state['active_analysis'] is not None
+    assert visitor.session_state['active_analysis']['summary']['total_records'] == 200
+    assert visitor.session_state['active_analysis']['descriptor']['artifact_sha256'] == desc['artifact_sha256']
+    assert op_load_calls == 0

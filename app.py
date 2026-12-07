@@ -23,6 +23,7 @@ from threat_detection.cloud_demo import (
     PUBLIC_DEMO_INPUT_SOURCES,
     ensure_cloud_demo_model,
     is_public_demo_mode,
+    verify_cloud_demo_artifact_intact,
 )
 from threat_detection.dashboard import (
     DASHBOARD_SECTIONS,
@@ -641,9 +642,10 @@ def _resolve_domain_profile_availability(
     domain: str,
     *,
     public_demo: bool = False,
-    cloud_model_dir: str | None = None,
+    cloud_descriptor: dict[str, Any] | None = None,
+    cloud_error: str | None = None,
 ) -> dict[str, dict[str, Any]]:
-    """Inspect active model registry readiness for every profile in the selected domain."""
+    """Inspect active model registry readiness without invoking local loaders for cloud demo baselines."""
     availability: dict[str, dict[str, Any]] = {}
     for prof in (EVALUATED_V2_PROFILE, LEGACY_V1_PROFILE):
         if public_demo and (domain != 'synthetic' or prof != LEGACY_V1_PROFILE):
@@ -657,20 +659,34 @@ def _resolve_domain_profile_availability(
                 ),
             }
             continue
-        try:
-            model_dir_arg: str | Path = (
-                cloud_model_dir
-                if (public_demo and domain == 'synthetic' and prof == LEGACY_V1_PROFILE and cloud_model_dir)
-                else 'models'
-            )
-            desc = resolve_model_profile(domain, prof, project_root=PROJECT_ROOT, model_dir=model_dir_arg)
-            desc = dict(desc)
-            if public_demo and domain == 'synthetic' and prof == LEGACY_V1_PROFILE and cloud_model_dir:
+        if public_demo and domain == 'synthetic' and prof == LEGACY_V1_PROFILE:
+            if cloud_descriptor is not None and cloud_error is None:
+                desc = dict(cloud_descriptor)
                 desc['is_cloud_demo_baseline'] = True
+                availability[prof] = {
+                    'ready': True,
+                    'descriptor': desc,
+                    'model_dir': str(Path(desc['resolved_artifact_path']).parent)
+                    if desc.get('resolved_artifact_path')
+                    else 'models',
+                    'error_type': None,
+                    'technical_error': None,
+                }
+            else:
+                availability[prof] = {
+                    'ready': False,
+                    'descriptor': None,
+                    'model_dir': 'models',
+                    'error_type': 'RuntimeError',
+                    'technical_error': cloud_error or 'Cloud demonstration baseline unavailable.',
+                }
+            continue
+        try:
+            desc = resolve_model_profile(domain, prof, project_root=PROJECT_ROOT)
             availability[prof] = {
                 'ready': True,
                 'descriptor': desc,
-                'model_dir': str(model_dir_arg),
+                'model_dir': 'models',
                 'error_type': None,
                 'technical_error': None,
             }
@@ -803,10 +819,46 @@ def _get_triage_token(batch_id: str, alert_id: str, current_state: str) -> str:
     return tokens[tkey]
 
 
+def _get_verified_model_for_analysis(
+    *,
+    domain: str,
+    profile: str,
+    live_descriptor: dict[str, Any],
+    model_dir_str: str,
+    public_demo: bool,
+    cloud_bundle: dict[str, Any] | None,
+    cloud_descriptor: dict[str, Any] | None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Return the verified in-memory cloud bootstrap model (after non-deserializing integrity check) or load local model."""
+    if public_demo:
+        if domain != 'synthetic' or profile != LEGACY_V1_PROFILE or not live_descriptor.get('is_cloud_demo_baseline'):
+            raise ValueError('Requested model profile is disabled in Public Demonstration Mode.')
+        if cloud_bundle is None or cloud_descriptor is None:
+            raise RuntimeError('Verified cloud demonstration baseline is not available in memory.')
+        if (
+            cloud_bundle.get('artifact_sha256') != live_descriptor.get('artifact_sha256')
+            or cloud_bundle.get('run_id') != live_descriptor.get('run_id')
+            or cloud_descriptor.get('artifact_sha256') != live_descriptor.get('artifact_sha256')
+        ):
+            raise ValueError('Verified cloud model bundle disagrees with active demonstration descriptor.')
+        verify_cloud_demo_artifact_intact(cloud_descriptor, project_root=PROJECT_ROOT)
+        return cloud_bundle, dict(cloud_descriptor)
+
+    return _load_verified_model_cached(
+        domain,
+        profile,
+        str(live_descriptor.get('manifest_sha256', '')),
+        str(live_descriptor.get('artifact_sha256', '')),
+        str(PROJECT_ROOT),
+        model_dir_str,
+    )
+
+
 def _render_sidebar(
     *,
     public_demo: bool = False,
-    cloud_model_dir: str | None = None,
+    cloud_descriptor: dict[str, Any] | None = None,
+    cloud_error: str | None = None,
 ) -> tuple[str, str, str, str, str, Any, dict[str, dict[str, Any]]]:
     with st.sidebar:
         st.header('SOC Console Controls')
@@ -826,7 +878,8 @@ def _render_sidebar(
         profile_availability = _resolve_domain_profile_availability(
             domain,
             public_demo=public_demo,
-            cloud_model_dir=cloud_model_dir,
+            cloud_descriptor=cloud_descriptor,
+            cloud_error=cloud_error,
         )
         profile_options = [LEGACY_V1_PROFILE, EVALUATED_V2_PROFILE] if public_demo else [EVALUATED_V2_PROFILE, LEGACY_V1_PROFILE]
         profile = st.selectbox(
@@ -1458,6 +1511,8 @@ def _render_analyze_traffic(
     is_stale: bool,
     public_demo: bool = False,
     model_dir_str: str = 'models',
+    cloud_bundle: dict[str, Any] | None = None,
+    cloud_descriptor: dict[str, Any] | None = None,
 ) -> None:
     st.subheader('Analyze Traffic')
 
@@ -1525,17 +1580,15 @@ def _render_analyze_traffic(
 
     if st.button('Analyze Traffic', type='primary', disabled=not can_run, key='run_analyze_traffic_btn'):
         try:
-            loaded_bundle, loaded_desc = _load_verified_model_cached(
-                domain,
-                profile,
-                str(live_descriptor.get('manifest_sha256', '')),
-                str(live_descriptor.get('artifact_sha256', '')),
-                str(PROJECT_ROOT),
-                model_dir_str,
+            loaded_bundle, loaded_desc = _get_verified_model_for_analysis(
+                domain=domain,
+                profile=profile,
+                live_descriptor=live_descriptor,
+                model_dir_str=model_dir_str,
+                public_demo=public_demo,
+                cloud_bundle=cloud_bundle,
+                cloud_descriptor=cloud_descriptor,
             )
-            if live_descriptor.get('is_cloud_demo_baseline'):
-                loaded_desc = dict(loaded_desc)
-                loaded_desc['is_cloud_demo_baseline'] = True
             analysis_res = run_dashboard_analysis(
                 staged_df,
                 loaded_bundle,
@@ -2063,7 +2116,8 @@ def _render_model_evaluation(
     domain: str,
     profile: str,
     public_demo: bool = False,
-    cloud_model_dir: str | None = None,
+    cloud_bundle: dict[str, Any] | None = None,
+    cloud_descriptor: dict[str, Any] | None = None,
     cloud_report_dir: str | None = None,
 ) -> None:
     st.subheader('Model Evaluation (Read-Only Verified Benchmarks)')
@@ -2074,23 +2128,23 @@ def _render_model_evaluation(
     loaded_bundle = None
     legacy_report_dir: str | None = None
     if profile == LEGACY_V1_PROFILE:
-        model_dir_arg: str | Path = (
-            cloud_model_dir if (public_demo and domain == 'synthetic' and cloud_model_dir) else 'models'
-        )
-        if public_demo and domain == 'synthetic' and cloud_report_dir:
-            legacy_report_dir = cloud_report_dir
-        try:
-            desc = resolve_model_profile(domain, profile, project_root=PROJECT_ROOT, model_dir=model_dir_arg)
-            loaded_bundle, _loaded_desc = _load_verified_model_cached(
-                domain,
-                profile,
-                str(desc.get('manifest_sha256', '')),
-                str(desc.get('artifact_sha256', '')),
-                str(PROJECT_ROOT),
-                str(model_dir_arg),
-            )
-        except Exception:
-            loaded_bundle = None
+        if public_demo:
+            if domain == 'synthetic' and cloud_bundle is not None and cloud_descriptor is not None:
+                loaded_bundle = cloud_bundle
+                legacy_report_dir = cloud_report_dir
+        else:
+            try:
+                desc = resolve_model_profile(domain, profile, project_root=PROJECT_ROOT, model_dir='models')
+                loaded_bundle, _loaded_desc = _load_verified_model_cached(
+                    domain,
+                    profile,
+                    str(desc.get('manifest_sha256', '')),
+                    str(desc.get('artifact_sha256', '')),
+                    str(PROJECT_ROOT),
+                    'models',
+                )
+            except Exception:
+                loaded_bundle = None
 
     if profile == LEGACY_V1_PROFILE and public_demo and domain != 'synthetic':
         st.warning(
@@ -2250,8 +2304,8 @@ def _render_system_information(
     domain: str,
     profile: str,
     public_demo: bool = False,
-    cloud_model_dir: str | None = None,
     cloud_bootstrap_info: dict[str, Any] | None = None,
+    cloud_error: str | None = None,
 ) -> None:
     st.subheader('System Information & Operational Safeguards')
 
@@ -2260,12 +2314,14 @@ def _render_system_information(
     diagnostics: list[dict[str, str]] = []
     active_feature_version = 'Unavailable'
     active_ready = False
+    cloud_descriptor = (cloud_bootstrap_info or {}).get('descriptor')
 
     for d in ('synthetic', 'unsw'):
         availability = _resolve_domain_profile_availability(
             d,
             public_demo=public_demo,
-            cloud_model_dir=cloud_model_dir,
+            cloud_descriptor=cloud_descriptor,
+            cloud_error=cloud_error,
         )
         for p in (EVALUATED_V2_PROFILE, LEGACY_V1_PROFILE):
             entry = availability[p]
@@ -2414,20 +2470,23 @@ def main() -> None:
 
     cloud_bootstrap_info: dict[str, Any] | None = None
     cloud_bootstrap_error: str | None = None
-    cloud_model_dir: str | None = None
+    cloud_bundle: dict[str, Any] | None = None
+    cloud_descriptor: dict[str, Any] | None = None
     cloud_report_dir: str | None = None
     if public_demo:
         with st.spinner('Preparing isolated synthetic demonstration baseline...'):
             try:
                 cloud_bootstrap_info = _bootstrap_cloud_demo_cached(str(PROJECT_ROOT))
-                cloud_model_dir = str(cloud_bootstrap_info['model_dir'])
+                cloud_bundle = cloud_bootstrap_info.get('bundle')
+                cloud_descriptor = cloud_bootstrap_info.get('descriptor')
                 cloud_report_dir = str(cloud_bootstrap_info['report_dir'])
             except Exception as exc:
                 cloud_bootstrap_error = _sanitize_ui_error(exc)
 
     section, domain, profile, source_choice, ns_raw, uploaded_file, profile_availability = _render_sidebar(
         public_demo=public_demo,
-        cloud_model_dir=cloud_model_dir,
+        cloud_descriptor=cloud_descriptor,
+        cloud_error=cloud_bootstrap_error,
     )
 
     # Resolve model profile live after reading current sidebar controls
@@ -2578,6 +2637,8 @@ def main() -> None:
             is_stale=is_stale,
             public_demo=public_demo,
             model_dir_str=model_dir_str,
+            cloud_bundle=cloud_bundle,
+            cloud_descriptor=cloud_descriptor,
         )
     elif section == 'Alert Queue':
         _render_alert_queue(
@@ -2601,7 +2662,8 @@ def main() -> None:
             domain=domain,
             profile=profile,
             public_demo=public_demo,
-            cloud_model_dir=cloud_model_dir,
+            cloud_bundle=cloud_bundle,
+            cloud_descriptor=cloud_descriptor,
             cloud_report_dir=cloud_report_dir,
         )
     else:
@@ -2609,8 +2671,8 @@ def main() -> None:
             domain=domain,
             profile=profile,
             public_demo=public_demo,
-            cloud_model_dir=cloud_model_dir,
             cloud_bootstrap_info=cloud_bootstrap_info,
+            cloud_error=cloud_bootstrap_error,
         )
 
 

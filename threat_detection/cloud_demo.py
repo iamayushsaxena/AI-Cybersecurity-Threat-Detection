@@ -309,6 +309,52 @@ def _deserialize_and_validate_captured_bytes(
     return bundle, descriptor
 
 
+def _enrich_cloud_bundle(bundle: dict[str, Any], descriptor: dict[str, Any]) -> dict[str, Any]:
+    """Attach operational registry metadata cleanly to a verified cloud demo bundle."""
+    enriched = dict(bundle)
+    enriched['model_profile'] = LEGACY_V1_PROFILE
+    enriched['feature_version'] = 'baseline_v1'
+    enriched['artifact_schema_version'] = 1
+    enriched['artifact_sha256'] = descriptor['artifact_sha256']
+    enriched['artifact_size_bytes'] = descriptor['artifact_size_bytes']
+    enriched['model_descriptor'] = descriptor
+    return enriched
+
+
+def verify_cloud_demo_artifact_intact(
+    descriptor: dict[str, Any],
+    *,
+    project_root: str | Path = '.',
+) -> None:
+    """Confirm the on-disk cloud artifact still matches its trusted bootstrap identity without deserializing."""
+    root = _resolve_safe_root(project_root)
+    raw_path = descriptor.get('resolved_artifact_path')
+    exp_sha = descriptor.get('artifact_sha256')
+    exp_size = descriptor.get('artifact_size_bytes')
+    if not isinstance(raw_path, str) or not raw_path.strip():
+        raise ValueError('Missing resolved_artifact_path in cloud model descriptor')
+    if not isinstance(exp_sha, str) or not _SHA256_RE.fullmatch(exp_sha):
+        raise ValueError('Missing or invalid expected SHA-256 in cloud model descriptor')
+    if isinstance(exp_size, bool) or not isinstance(exp_size, int) or exp_size <= 0:
+        raise ValueError('Missing or invalid expected size in cloud model descriptor')
+
+    art_path = Path(raw_path)
+    _reject_unsafe_cloud_paths(root, (art_path, 'cloud_artifact_path'))
+    if not art_path.is_file():
+        raise FileNotFoundError(f'Verified cloud demonstration artifact is no longer present: {art_path.name}')
+
+    raw_bytes = art_path.read_bytes()
+    if len(raw_bytes) != exp_size:
+        raise ValueError(
+            f'Cloud demonstration artifact changed after bootstrap (expected {exp_size} bytes, got {len(raw_bytes)})'
+        )
+    actual_sha = _sha256_upper(raw_bytes)
+    if actual_sha != exp_sha:
+        raise ValueError(
+            f'Cloud demonstration artifact checksum mismatch after bootstrap (expected {exp_sha}, got {actual_sha})'
+        )
+
+
 def _load_existing_bootstrap_if_valid(
     root: Path,
     model_dir: Path,
@@ -316,6 +362,9 @@ def _load_existing_bootstrap_if_valid(
     *,
     seed: int = 42,
     trees: int = 120,
+    expected_sha256: str | None = None,
+    expected_size_bytes: int | None = None,
+    expected_run_id: str | None = None,
 ) -> dict[str, Any] | None:
     """Verify manifest, metrics, size, and SHA-256 BEFORE any Joblib deserialization."""
     art_path = model_dir / 'synthetic.joblib'
@@ -343,6 +392,12 @@ def _load_existing_bootstrap_if_valid(
 
     if not _is_valid_manifest_for_config(man_doc, expected_seed=seed, expected_trees=trees):
         return None
+    if expected_sha256 is not None and str(man_doc['artifact_sha256']) != expected_sha256.strip().upper():
+        return None
+    if expected_size_bytes is not None and int(man_doc['artifact_size_bytes']) != int(expected_size_bytes):
+        return None
+    if expected_run_id is not None and str(man_doc['run_id']) != str(expected_run_id):
+        return None
     if not _is_valid_metrics_report(
         rep_doc,
         expected_run_id=str(man_doc['run_id']),
@@ -356,13 +411,13 @@ def _load_existing_bootstrap_if_valid(
     # Capture artifact bytes once and verify exact size + SHA-256 BEFORE deserializing anything.
     try:
         raw_bytes = art_path.read_bytes()
-        _bundle, loaded_desc = _deserialize_and_validate_captured_bytes(
+        bundle, loaded_desc = _deserialize_and_validate_captured_bytes(
             raw_bytes,
             art_path=art_path,
             root=root,
-            expected_sha256=str(man_doc['artifact_sha256']),
-            expected_size_bytes=int(man_doc['artifact_size_bytes']),
-            expected_run_id=str(man_doc['run_id']),
+            expected_sha256=expected_sha256 or str(man_doc['artifact_sha256']),
+            expected_size_bytes=expected_size_bytes if expected_size_bytes is not None else int(man_doc['artifact_size_bytes']),
+            expected_run_id=expected_run_id or str(man_doc['run_id']),
             expected_model=str(man_doc['selected_model']),
             expected_threshold=float(man_doc['threshold']),
         )
@@ -373,10 +428,47 @@ def _load_existing_bootstrap_if_valid(
         'status': 'CACHED_READY',
         'model_dir': str(model_dir),
         'report_dir': str(report_dir),
+        'bundle': _enrich_cloud_bundle(bundle, loaded_desc),
         'descriptor': loaded_desc,
         'bootstrap_manifest': man_doc,
         'elapsed_seconds': 0.0,
     }
+
+
+def load_verified_cloud_demo_model(
+    *,
+    expected_sha256: str,
+    expected_size_bytes: int,
+    expected_run_id: str,
+    project_root: str | Path = '.',
+    model_dir: str | Path | None = None,
+    report_dir: str | Path | None = None,
+    seed: int = 42,
+    trees: int = 120,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Reload the cloud demo artifact strictly pinned to its bootstrap identity (never accepts changed bytes)."""
+    root = _resolve_safe_root(project_root)
+    resolved_model_dir, resolved_report_dir, _storage_kind = resolve_writable_cloud_demo_dirs(
+        root,
+        model_dir=model_dir,
+        report_dir=report_dir,
+    )
+    loaded = _load_existing_bootstrap_if_valid(
+        root,
+        resolved_model_dir,
+        resolved_report_dir,
+        seed=seed,
+        trees=trees,
+        expected_sha256=expected_sha256,
+        expected_size_bytes=expected_size_bytes,
+        expected_run_id=expected_run_id,
+    )
+    if loaded is None:
+        raise ValueError(
+            'Cached cloud demonstration artifact failed verification against its trusted bootstrap identity '
+            '(refusing to recompute or accept modified Joblib bytes).'
+        )
+    return loaded['bundle'], loaded['descriptor']
 
 
 def ensure_cloud_demo_model(
@@ -424,7 +516,7 @@ def ensure_cloud_demo_model(
         _reject_unsafe_cloud_paths(root, (art_path, 'generated_cloud_artifact_path'))
         raw_bytes = art_path.read_bytes()
         expected_sha = _sha256_upper(raw_bytes)
-        _bundle, loaded_desc = _deserialize_and_validate_captured_bytes(
+        bundle, loaded_desc = _deserialize_and_validate_captured_bytes(
             raw_bytes,
             art_path=art_path,
             root=root,
@@ -465,6 +557,7 @@ def ensure_cloud_demo_model(
             'storage_kind': storage_kind,
             'model_dir': str(resolved_model_dir),
             'report_dir': str(resolved_report_dir),
+            'bundle': _enrich_cloud_bundle(bundle, loaded_desc),
             'descriptor': loaded_desc,
             'bootstrap_manifest': manifest,
             'elapsed_seconds': elapsed,
