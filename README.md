@@ -1,5 +1,15 @@
 # AI-Powered Cybersecurity Threat Detection System
 
+[![Streamlit App](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://ayush-saxena-ai-cybersecurity-threat-detection.streamlit.app/)
+
+**Live Demo:** [Launch Interactive SOC Dashboard](https://ayush-saxena-ai-cybersecurity-threat-detection.streamlit.app/)
+
+Explore the interactive cybersecurity threat detection dashboard, analyze synthetic network traffic, inspect security alerts and experience the analyst triage workflow directly in your browser.
+
+The public demonstration uses a locally generated synthetic baseline model. The full local application supports the evaluated V2 models and UNSW-NB15 research workflow.
+
+---
+
 ## 1. Project Overview
 
 The **AI-Powered Cybersecurity Threat Detection System** is an offline, reproducible network-flow intrusion detection prototype and local Security Operations Center (SOC) analyst dashboard built with Python, Scikit-learn, Altair, and Streamlit. It demonstrates an end-to-end defensive machine learning workflow, connecting schema-validated CSV ingestion, versioned feature engineering, controlled model selection, single-shot held-out evaluation, deterministic alert generation, persistent single-user analyst triage, and interactive visualization.
