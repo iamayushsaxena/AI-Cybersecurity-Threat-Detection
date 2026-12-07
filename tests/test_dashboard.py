@@ -668,3 +668,117 @@ def test_rev080_auxiliary_report_metric_and_canonical_verification(tmp_path: Pat
     assert b_can['subsets_status'] == 'UNVERIFIED'
     assert b_can['subsets'] == {}
     sub_p.write_bytes(orig_sub)
+
+
+def test_task009d_ui_terminology_and_legacy_v1_structured_evaluation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Confirm internal TASK/REV labels are absent from UI and Legacy V1 renders structured 2x5 KPIs cleanly."""
+    import re
+    from PIL import Image
+    import threat_detection.dashboard as dashboard_mod
+
+    sample_report = {
+        'run_id': 'legacy_smoke_run_01',
+        'selected_model': 'baseline_random_forest',
+        'threshold': 0.425,
+        'test': {
+            'rows': 1800,
+            'prevalence': 0.166111,
+            'accuracy': 0.852222,
+            'precision': 0.539759,
+            'recall': 0.749164,
+            'f1': 0.627451,
+            'f2': 0.695308,
+            'average_precision': 0.715654,
+            'roc_auc': 0.892059,
+            'false_positive_rate': 0.127248,
+            'tn': 1310,
+            'fp': 191,
+            'fn': 75,
+            'tp': 224,
+        },
+    }
+    chart_dir = tmp_path / 'charts'
+    chart_dir.mkdir(parents=True, exist_ok=True)
+    conf_png = chart_dir / 'synthetic_confusion.png'
+    pr_png = chart_dir / 'synthetic_pr.png'
+    Image.new('RGB', (120, 90), color=(20, 30, 40)).save(conf_png)
+    Image.new('RGB', (120, 90), color=(30, 40, 50)).save(pr_png)
+
+    mock_legacy_eval = {
+        'status': 'VERIFIED_LEGACY',
+        'profile': LEGACY_V1_PROFILE,
+        'domain': 'synthetic',
+        'report': sample_report,
+        'charts': {
+            'confusion': str(conf_png),
+            'pr': str(pr_png),
+        },
+    }
+    monkeypatch.setattr(
+        dashboard_mod,
+        'load_verified_historical_evaluation_bundle',
+        lambda domain, profile, **kwargs: mock_legacy_eval if profile == LEGACY_V1_PROFILE else {
+            'status': 'MISSING', 'domain': domain, 'profile': profile, 'context': {}, 'charts': {}, 'categories': [], 'subsets': {}, 'auxiliary_warnings': [],
+        },
+    )
+
+    at = AppTest.from_file(str(REPO_ROOT / 'app.py'), default_timeout=30).run()
+    assert not at.exception
+
+    # Switch to Legacy V1 on Model Evaluation and verify structured cards + collapsed raw JSON + burden projection
+    at.sidebar.selectbox(key='selected_profile').set_value(LEGACY_V1_PROFILE).run()
+    at.sidebar.radio(key='selected_section').set_value('Model Evaluation').run()
+    assert not at.exception
+
+    # Top-level JSON should be inside collapsed expander, never prominently displayed at top level
+    top_jsons = [j for j in at.json]
+    raw_exps = [e for e in at.expander if e.label == 'View Raw JSON / Developer Details']
+    assert len(raw_exps) == 1
+    assert raw_exps[0].proto.expanded is False
+    assert len(raw_exps[0].json) == 1
+    assert len(top_jsons) == 1
+
+    metrics = {m.label: m.value for m in at.metric}
+    assert metrics['Average Precision'] == '0.7157'
+    assert metrics['ROC-AUC'] == '0.8921'
+    assert metrics['Precision'] == '0.5398'
+    assert metrics['Recall'] == '0.7492'
+    assert metrics['False Positive Rate'] == '12.72%'
+    assert metrics['Accuracy'] == '0.8522'
+    assert metrics['F1 Score'] == '0.6275'
+    assert metrics['F2 Score'] == '0.6953'
+    assert metrics['TP / FN'] == '224 / 75'
+    assert metrics['TN / FP'] == '1,310 / 191'
+    assert 'Assumed Recall / FPR' in metrics
+    assert '0.749 / 12.72%' in metrics['Assumed Recall / FPR']
+    assert 'Expected True Alerts' in metrics
+    assert 'Expected False Alerts' in metrics
+    assert 'Hypothetical Alert Precision' in metrics
+
+    # Verified charts + honest omission notice rendered without fabricating ROC/categories
+    assert any('Legacy V1 Baseline Artifact Scope' in i.value for i in at.info)
+
+    # Scan all user-visible sections for forbidden internal TASK / REV labels
+    internal_pat = re.compile(r'\b(TASK\s*[-_]?\s*\d+|REV\s*[-_]?\s*\d+)', re.IGNORECASE)
+    for sec in DASHBOARD_SECTIONS:
+        at.sidebar.radio(key='selected_section').set_value(sec).run()
+        assert not at.exception
+        rendered_chunks = (
+            [el.value for el in at.markdown]
+            + [el.value for el in at.caption]
+            + [el.value for el in at.info]
+            + [el.value for el in at.warning]
+            + [el.value for el in at.error]
+            + [el.value for el in at.success]
+            + [el.value for el in at.subheader]
+            + [el.value for el in at.sidebar.markdown]
+            + [el.value for el in at.sidebar.info]
+            + [el.value for el in at.sidebar.error]
+            + [el.value for el in at.sidebar.caption]
+        )
+        combined = '\n'.join(str(x) for x in rendered_chunks)
+        assert not internal_pat.search(combined), f'Internal reference leaked in section {sec}: {internal_pat.search(combined)}'
+

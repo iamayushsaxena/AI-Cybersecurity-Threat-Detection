@@ -421,10 +421,18 @@ def test_dashboard_browser_end_to_end_and_screenshots(tmp_path: Path) -> None:
 
         # Security Overview: verify exact KPIs and capture Screenshot 1 (plus full chart rows if extra dir set)
         cdp.click_sidebar_radio('Security Overview')
-        overview_txt = cdp.wait_for_text('Total Flows')
+        cdp.wait_for_text('Total Flows')
+        overview_txt = cdp.wait_for_text('Alerts by Recorded Flow Timestamp (UTC)', timeout=25.0)
         for val in ('200', '152', '48', '21', '27', '24.00%'):
             assert val in overview_txt, f'Missing KPI {val!r} in Security Overview'
-        vega_count = cdp.eval_js("document.querySelectorAll('[data-testid=\"stVegaLiteChart\"]').length")
+        vega_deadline = time.monotonic() + 15.0
+        vega_count = 0
+        while time.monotonic() < vega_deadline:
+            cdp.wait_idle(timeout=10.0)
+            vega_count = int(cdp.eval_js("document.querySelectorAll('[data-testid=\"stVegaLiteChart\"]').length") or 0)
+            if vega_count == 7:
+                break
+            time.sleep(0.25)
         assert vega_count == 7, f'Expected 7 Vega-Lite charts in Security Overview, found {vega_count}'
         cdp.save_screenshot(shot_dir / 'dashboard_overview.png')
         if extra_shot_dir is not None:
@@ -594,7 +602,7 @@ def test_dashboard_browser_end_to_end_and_screenshots(tmp_path: Path) -> None:
 
         # Verify System Information -> Screenshot 7
         cdp.click_sidebar_radio('System Information')
-        sys_txt = cdp.wait_for_text('Legacy Artifact Note (REV-076)', timeout=35.0)
+        sys_txt = cdp.wait_for_text('Legacy Artifact Note', timeout=35.0)
         assert 'Runtime Environment & ML Stack' in sys_txt
         assert 'View Raw JSON / Developer Details' in sys_txt
         assert 'FileNotFoundError' not in sys_txt

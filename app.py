@@ -1,4 +1,4 @@
-"""Local SOC Analyst Console — Offline Network Flow Threat Detection Dashboard (TASK 008)."""
+"""Local SOC Analyst Console — Offline Network Flow Threat Detection Dashboard."""
 from __future__ import annotations
 
 import os
@@ -761,7 +761,7 @@ def _render_sidebar() -> tuple[str, str, str, str, str, Any]:
             options=[EVALUATED_V2_PROFILE, LEGACY_V1_PROFILE],
             format_func=lambda p: _format_profile_label(p, ready=profile_availability.get(p, {}).get('ready')),
             key='selected_profile',
-            help='Evaluated V2 uses the verified TASK 005/006 Random Forest champion; Legacy V1 requires historical schema-v1 artifacts.',
+            help='Evaluated V2 uses the validated Random Forest champion; Legacy V1 requires historical schema-v1 artifacts.',
         )
 
         st.divider()
@@ -1905,10 +1905,84 @@ def _render_analyst_triage(
     )
 
 
+_EVALUATION_CHART_CAPTIONS: dict[str, str] = {
+    'confusion': 'Held-Out Test Confusion Matrix',
+    'roc': 'Held-Out Test ROC Curve',
+    'pr': 'Held-Out Test Precision-Recall Curve',
+}
+
+
+def _render_evaluation_metric_grid(metrics: dict[str, Any]) -> None:
+    """Render standardized 2x5 evaluation KPI cards shared across Legacy V1 and Evaluated V2."""
+    r1c1, r1c2, r1c3, r1c4, r1c5 = st.columns(5)
+    r1c1.metric('Average Precision', f"{float(metrics['average_precision']):.4f}")
+    r1c2.metric('ROC-AUC', f"{float(metrics['roc_auc']):.4f}")
+    r1c3.metric('Precision', f"{float(metrics['precision']):.4f}")
+    r1c4.metric('Recall', f"{float(metrics['recall']):.4f}")
+    r1c5.metric('False Positive Rate', f"{float(metrics['false_positive_rate']) * 100:.2f}%")
+
+    r2c1, r2c2, r2c3, r2c4, r2c5 = st.columns([0.9, 0.9, 0.9, 1.15, 1.25])
+    r2c1.metric('Accuracy', f"{float(metrics['accuracy']):.4f}")
+    r2c2.metric('F1 Score', f"{float(metrics['f1']):.4f}")
+    r2c3.metric('F2 Score', f"{float(metrics['f2']):.4f}")
+    r2c4.metric('TP / FN', f"{int(metrics['tp']):,} / {int(metrics['fn']):,}")
+    r2c5.metric('TN / FP', f"{int(metrics['tn']):,} / {int(metrics['fp']):,}")
+
+
+def _render_evaluation_charts(charts: dict[str, Any], *, prefix: str = '') -> None:
+    """Render verified evaluation chart images cleanly in a balanced 2-column grid."""
+    if not charts:
+        return
+    st.divider()
+    st.markdown('**Verified Evaluation Charts**')
+    chart_items = list(charts.items())
+    for idx in range(0, len(chart_items), 2):
+        cols = st.columns(2)
+        for offset in range(2):
+            if idx + offset < len(chart_items):
+                cname, cpath = chart_items[idx + offset]
+                label = _EVALUATION_CHART_CAPTIONS.get(cname, cname)
+                caption = f'{prefix}{label}' if prefix else label
+                with cols[offset]:
+                    st.image(cpath, caption=caption, width='stretch')
+
+
+def _render_hypothetical_burden_calculator(*, recall: float, false_positive_rate: float) -> None:
+    """Render the interactive hypothetical alert-burden projection tool using active held-out metrics."""
+    st.divider()
+    st.markdown('**Illustrative Hypothetical Alert-Burden Projection**')
+    st.caption(
+        'Hypothetical modeling tool under constant Recall/FPR assumptions only — '
+        'NOT a verified measurement on real enterprise traffic.'
+    )
+    hc1, hc2, hc3 = st.columns(3)
+    with hc1:
+        hyp_vol = st.number_input('Hypothetical Flows per Window', min_value=100, max_value=10_000_000, value=10_000, step=1000, key='hyp_vol')
+    with hc2:
+        hyp_prev_pct = st.slider('Hypothetical Attack Prevalence (%)', min_value=0.1, max_value=50.0, value=1.0, step=0.1, key='hyp_prev_pct')
+    with hc3:
+        st.metric('Assumed Recall / FPR', f"{float(recall):.3f} / {float(false_positive_rate) * 100:.2f}%")
+
+    proj = compute_hypothetical_burden_projection(
+        float(recall),
+        float(false_positive_rate),
+        volume=int(hyp_vol),
+        prevalence=float(hyp_prev_pct) / 100.0,
+    )
+    pc1, pc2, pc3, pc4 = st.columns(4)
+    pc1.metric('Expected True Alerts', f"{proj['expected_true_alerts']:.1f}")
+    pc2.metric('Expected False Alerts', f"{proj['expected_false_alerts']:.1f}")
+    pc3.metric('Expected Total Alerts', f"{proj['expected_total_alerts']:.1f}")
+    pc4.metric(
+        'Hypothetical Alert Precision',
+        f"{proj['hypothetical_precision'] * 100:.1f}%" if proj['hypothetical_precision'] is not None else 'n/a',
+    )
+
+
 def _render_model_evaluation(*, domain: str, profile: str) -> None:
     st.subheader('Model Evaluation (Read-Only Verified Historical Benchmarks)')
     st.caption(
-        'Displays pre-computed, manifest-verified TASK 006 evaluation artifacts without rerunning evaluation or training.'
+        'Displays pre-computed, manifest-verified historical evaluation artifacts without rerunning evaluation or training.'
     )
 
     loaded_bundle = None
@@ -1936,10 +2010,41 @@ def _render_model_evaluation(*, domain: str, profile: str) -> None:
     if profile == LEGACY_V1_PROFILE:
         if status == 'VERIFIED_LEGACY':
             rep = eval_bundle['report']
-            st.success(f"Verified legacy baseline report (`run_id`: `{rep.get('run_id')}`)")
-            st.json(rep.get('test', {}))
-            for label, img_path in eval_bundle.get('charts', {}).items():
-                st.image(img_path, caption=f'Legacy {domain} {label}')
+            test_metrics = rep.get('test') if isinstance(rep.get('test'), dict) else {}
+            rows_txt = f" | Rows: `{int(test_metrics['rows']):,}`" if isinstance(test_metrics.get('rows'), (int, float)) else ''
+            thresh_txt = (
+                f" | Threshold: `{_fmt_opt_float(rep.get('threshold'), digits=6)}`"
+                if rep.get('threshold') is not None
+                else ''
+            )
+            st.success(
+                f"Verified legacy baseline report (`run_id`: `{rep.get('run_id')}`"
+                f" | model: `{rep.get('selected_model', 'baseline')}`{rows_txt}{thresh_txt})"
+            )
+            required_kpi_keys = (
+                'average_precision', 'roc_auc', 'precision', 'recall', 'false_positive_rate',
+                'accuracy', 'f1', 'f2', 'tp', 'fn', 'tn', 'fp',
+            )
+            if all(k in test_metrics for k in required_kpi_keys):
+                _render_evaluation_metric_grid(test_metrics)
+            charts = eval_bundle.get('charts', {})
+            _render_evaluation_charts(charts, prefix='Legacy Baseline — ')
+            if charts:
+                st.info(
+                    'Legacy V1 Baseline Artifact Scope: Confusion matrix and precision-recall plots are verified for this '
+                    'baseline; standalone ROC curves, UNSW subset checks, and per-category breakdowns are only produced '
+                    'by Evaluated V2.',
+                    icon='ℹ️',
+                )
+            with st.expander('View Raw JSON / Developer Details', expanded=False):
+                st.json(test_metrics)
+            if isinstance(test_metrics.get('recall'), (int, float)) and isinstance(
+                test_metrics.get('false_positive_rate'), (int, float)
+            ):
+                _render_hypothetical_burden_calculator(
+                    recall=float(test_metrics['recall']),
+                    false_positive_rate=float(test_metrics['false_positive_rate']),
+                )
         else:
             st.warning(eval_bundle.get('note', 'Legacy evaluation report unavailable.'))
         return
@@ -1959,19 +2064,7 @@ def _render_model_evaluation(*, domain: str, profile: str) -> None:
     for aux_warn in eval_bundle.get('auxiliary_warnings', []):
         st.warning(f'Auxiliary Report Verification Notice: {aux_warn}')
 
-    r1c1, r1c2, r1c3, r1c4, r1c5 = st.columns(5)
-    r1c1.metric('Average Precision', f"{float(ctx['average_precision']):.4f}")
-    r1c2.metric('ROC-AUC', f"{float(ctx['roc_auc']):.4f}")
-    r1c3.metric('Precision', f"{float(ctx['precision']):.4f}")
-    r1c4.metric('Recall', f"{float(ctx['recall']):.4f}")
-    r1c5.metric('False Positive Rate', f"{float(ctx['false_positive_rate']) * 100:.2f}%")
-
-    r2c1, r2c2, r2c3, r2c4, r2c5 = st.columns([0.9, 0.9, 0.9, 1.15, 1.25])
-    r2c1.metric('Accuracy', f"{float(ctx['accuracy']):.4f}")
-    r2c2.metric('F1 Score', f"{float(ctx['f1']):.4f}")
-    r2c3.metric('F2 Score', f"{float(ctx['f2']):.4f}")
-    r2c4.metric('TP / FN', f"{int(ctx['tp']):,} / {int(ctx['fn']):,}")
-    r2c5.metric('TN / FP', f"{int(ctx['tn']):,} / {int(ctx['fp']):,}")
+    _render_evaluation_metric_grid(ctx)
 
     subsets = eval_bundle.get('subsets', {})
     if domain == 'unsw' and subsets:
@@ -2001,45 +2094,11 @@ def _render_model_evaluation(*, domain: str, profile: str) -> None:
         st.dataframe(pd.DataFrame(categories), use_container_width=True, hide_index=True)
 
     charts = eval_bundle.get('charts', {})
-    if charts:
-        st.divider()
-        st.markdown('**Verified Evaluation Charts**')
-        chart_items = list(charts.items())
-        for idx in range(0, len(chart_items), 2):
-            cols = st.columns(2)
-            for offset in range(2):
-                if idx + offset < len(chart_items):
-                    cname, cpath = chart_items[idx + offset]
-                    with cols[offset]:
-                        st.image(cpath, caption=cname, use_container_width=True)
+    _render_evaluation_charts(charts)
 
-    st.divider()
-    st.markdown('**Illustrative Hypothetical Alert-Burden Projection**')
-    st.caption(
-        'Hypothetical modeling tool under constant Recall/FPR assumptions only — '
-        'NOT a verified measurement on real enterprise traffic.'
-    )
-    hc1, hc2, hc3 = st.columns(3)
-    with hc1:
-        hyp_vol = st.number_input('Hypothetical Flows per Window', min_value=100, max_value=10_000_000, value=10_000, step=1000, key='hyp_vol')
-    with hc2:
-        hyp_prev_pct = st.slider('Hypothetical Attack Prevalence (%)', min_value=0.1, max_value=50.0, value=1.0, step=0.1, key='hyp_prev_pct')
-    with hc3:
-        st.metric('Assumed Recall / FPR', f"{float(ctx['recall']):.3f} / {float(ctx['false_positive_rate']) * 100:.2f}%")
-
-    proj = compute_hypothetical_burden_projection(
-        float(ctx['recall']),
-        float(ctx['false_positive_rate']),
-        volume=int(hyp_vol),
-        prevalence=float(hyp_prev_pct) / 100.0,
-    )
-    pc1, pc2, pc3, pc4 = st.columns(4)
-    pc1.metric('Expected True Alerts', f"{proj['expected_true_alerts']:.1f}")
-    pc2.metric('Expected False Alerts', f"{proj['expected_false_alerts']:.1f}")
-    pc3.metric('Expected Total Alerts', f"{proj['expected_total_alerts']:.1f}")
-    pc4.metric(
-        'Hypothetical Alert Precision',
-        f"{proj['hypothetical_precision'] * 100:.1f}%" if proj['hypothetical_precision'] is not None else 'n/a',
+    _render_hypothetical_burden_calculator(
+        recall=float(ctx['recall']),
+        false_positive_rate=float(ctx['false_positive_rate']),
     )
 
 
@@ -2092,7 +2151,7 @@ def _render_system_information(*, domain: str, profile: str) -> None:
 
     st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
     st.info(
-        'Legacy Artifact Note (REV-076): Historical `models/synthetic.joblib` is not installed in this workspace '
+        'Legacy Artifact Note: Historical `models/synthetic.joblib` is not installed in this workspace '
         'and has intentionally NOT been regenerated; selecting `synthetic` with Legacy V1 cleanly blocks '
         'inference without silent fallback to Evaluated V2.'
     )

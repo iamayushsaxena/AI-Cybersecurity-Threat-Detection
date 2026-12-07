@@ -111,7 +111,7 @@ def _read_historical_evaluation_context(root: Path, mode: str) -> dict[str, Any]
         'eval_20261204T092442Z_84d4a87d' if mode == 'synthetic' else 'eval_20261204T092453Z_14ef4373'
     )
     disclaimer = (
-        'Historical TASK 006 frozen held-out evaluation context only; NOT measured on the current '
+        'Historical verified held-out evaluation context only; NOT measured on the current '
         'unlabeled batch. Classifier scores are uncalibrated.'
     )
     caveat = (
@@ -213,17 +213,17 @@ def _read_historical_evaluation_context(root: Path, mode: str) -> dict[str, Any]
 
     if not proto_path.is_file():
         context['status'] = 'MISSING'
-        context['validation_error'] = 'Canonical TASK 006 protocol file is missing; cannot verify historical evaluation'
+        context['validation_error'] = 'Verified evaluation protocol file is missing; cannot verify historical evaluation'
         return context
     if _sha256_bytes(proto_path.read_bytes()) != proto_sha_expected:
         context['status'] = 'UNVERIFIED'
-        context['validation_error'] = 'Canonical TASK 006 protocol checksum mismatch'
+        context['validation_error'] = 'Verified evaluation protocol checksum mismatch'
         return context
 
     if not can_man_path.is_file() or not can_st_path.is_file() or not can_met_path.is_file():
         context['status'] = 'MISSING'
         context['validation_error'] = (
-            'Canonical TASK 006 execution status or final_evaluation_manifest.json is missing; '
+            'Canonical held-out execution status or final_evaluation_manifest.json is missing; '
             'cannot verify historical summary report'
         )
         return context
@@ -244,7 +244,7 @@ def _read_historical_evaluation_context(root: Path, mode: str) -> dict[str, Any]
         or can_st.get('execution_id') != expected_canonical_exec
     ):
         context['status'] = 'STALE'
-        context['validation_error'] = 'Canonical TASK 006 execution_status.json is not cleanly COMPLETED'
+        context['validation_error'] = 'Canonical held-out execution_status.json is not cleanly COMPLETED'
         return context
 
     if (
@@ -267,7 +267,7 @@ def _read_historical_evaluation_context(root: Path, mode: str) -> dict[str, Any]
         or not can_man.get('generated_reports')
     ):
         context['status'] = 'STALE'
-        context['validation_error'] = 'Summary evaluation report disagrees with canonical TASK 006 manifest'
+        context['validation_error'] = 'Summary evaluation report disagrees with canonical held-out evaluation manifest'
         return context
 
     context.update({
@@ -380,7 +380,7 @@ def resolve_model_profile(
             'evaluation_status': 'LEGACY_BASELINE_SCHEMA_V1',
             'historical_evaluation_context': {
                 'status': 'LEGACY_BASELINE',
-                'disclaimer': 'Schema-v1 operational baseline; separate from frozen TASK 005-R1/006 V2 models.',
+                'disclaimer': 'Schema-v1 operational baseline; separate from frozen research V2 models.',
             },
         }
 
